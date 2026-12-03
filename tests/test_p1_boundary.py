@@ -2,6 +2,7 @@
 
 import ast
 import importlib
+import inspect
 import json
 from pathlib import Path
 import sys
@@ -159,17 +160,30 @@ class IntakeContractDelegationTest(unittest.TestCase):
             deleted = []
             cleared = []
             set_values = []
+            remaining = {"Incoming Document": ["PERM-Incoming Document"]}
+            frappe.conf.update({
+                "wekona_documents_scoped_clients": {
+                    "bridge@example.invalid": {
+                        "source_apps": ["reli_lims"],
+                        "templates": [],
+                        "ai_providers": [],
+                        "schemas": [],
+                    },
+                },
+            })
 
             frappe.db.exists = Mock(return_value=True)
             frappe.db.table_exists = Mock(return_value=True)
             frappe.db.has_column = Mock(return_value=True)
             frappe.clear_cache = lambda doctype=None: cleared.append(doctype)
-            frappe.delete_doc = lambda dt, name, **kw: deleted.append((dt, name))
+            frappe.delete_doc = lambda dt, name, **kw: (
+                deleted.append((dt, name)), remaining.pop("Incoming Document", None)
+            )
             frappe.db.set_value = lambda dt, name, vals, **kw: set_values.append((dt, name, vals))
 
             def fake_get_all(doctype, filters=None, fields=None, pluck=None):
                 if doctype == "Custom DocPerm":
-                    return [f"PERM-{filters['parent']}"] if filters["parent"] == "Incoming Document" else []
+                    return remaining.get(filters["parent"], [])
                 if doctype == "Capability Upload":
                     return ["WD-IN-00001"]
                 if doctype == "Capability Source":
@@ -192,7 +206,8 @@ class IntakeContractDelegationTest(unittest.TestCase):
             frappe.get_all = fake_get_all
             frappe.db.get_value = fake_get_value
 
-            api.cleanup_legacy_documents_permissions()
+            with patch("importlib.util.find_spec", return_value=object()):
+                api.cleanup_legacy_documents_permissions()
             api.backfill_documents_provenance()
             api.backfill_capability_source_versions()
 
@@ -206,6 +221,43 @@ class IntakeContractDelegationTest(unittest.TestCase):
                 ("Capability Source", "CAPSRC-00001", {"approved_version_name": "DAV-00001", "approved_payload_hash": "c" * 64}),
                 set_values,
             )
+
+    def test_cleanup_fails_closed_when_scope_not_ready(self):
+        from tests.test_four_repo_closure import module
+
+        with module("integration_setup") as (api, frappe):
+            deleted = []
+            frappe.db.exists = Mock(return_value=True)
+            frappe.delete_doc = lambda dt, name, **kw: deleted.append((dt, name))
+            frappe.get_all = lambda doctype, **kw: ["PERM-Incoming Document"]
+
+            # No wekona_documents_scoped_clients entry for the bridge user: must abort
+            # before touching the legacy grants so access is neither widened nor blocked.
+            frappe.conf.pop("wekona_documents_scoped_clients", None)
+            with patch("importlib.util.find_spec", return_value=object()):
+                with self.assertRaises(ValueError):
+                    api.cleanup_legacy_documents_permissions()
+            self.assertEqual(deleted, [])
+
+    def test_after_migrate_never_deletes_cross_app_permissions(self):
+        from tests.test_four_repo_closure import module
+
+        with module("integration_setup") as (api, _):
+            self.assertNotIn(
+                "cleanup_legacy_documents_permissions(",
+                inspect.getsource(api.after_migrate),
+                "cross-app permission cleanup must stay in the one-shot patch, not after_migrate",
+            )
+
+    def test_legacy_documents_permission_patch_is_registered_once(self):
+        patches = (ROOT / "reli_lims" / "patches.txt").read_text(encoding="utf-8")
+        target = "reli_lims.patches.p1b_legacy_documents_permissions"
+        self.assertEqual(patches.splitlines().count(target), 1)
+        patch_source = (ROOT / "reli_lims" / "patches" / "p1b_legacy_documents_permissions.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("post_model_sync", patches)
+        self.assertIn("cleanup_legacy_documents_permissions(", patch_source)
 
 
 if __name__ == "__main__":
