@@ -5,6 +5,7 @@
 """
 import base64
 import binascii
+import inspect
 import json
 
 import frappe
@@ -466,14 +467,41 @@ def sanitize_payload(payload, doc):
 
 # ---------------------------------------------------------------- 保存与确认
 
+def verify_native_accept_contract(native_accept=None):
+    """校验 Frappe 原生 web_form.accept 签名仍满足覆写契约（升级验收用）。"""
+    if native_accept is None:
+        from frappe.website.doctype.web_form import web_form as native
+        native_accept = native.accept
+    params = inspect.signature(native_accept).parameters
+    required = ("web_form", "data", "web_form_request_key")
+    missing = [name for name in required if name not in params]
+    if missing:
+        raise RuntimeError(
+            f"Upstream web_form.accept contract changed; missing parameters: {', '.join(missing)}"
+        )
+    return tuple(params)
+
+
+def _forward_to_native_accept(native_accept, web_form, data, args, web_form_request_key, kwargs):
+    params = inspect.signature(native_accept).parameters
+    accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    filtered = dict(kwargs) if accepts_var_kw else {k: v for k, v in kwargs.items() if k in params}
+    if web_form_request_key is not None and (accepts_var_kw or "web_form_request_key" in params):
+        filtered["web_form_request_key"] = web_form_request_key
+    return native_accept(web_form, data, *args, **filtered)
+
+
 @frappe.whitelist(allow_guest=True, methods=["POST", "PUT"])
 @rate_limit(key="web_form_request_key", limit=10, seconds=60)
-def accept(web_form, data, web_form_request_key=None):
+def accept(web_form, data, *args, web_form_request_key=None, **kwargs):
     """覆盖原生 accept：仅对本功能表单增加撤销/状态/审计/编号保护。"""
     from frappe.website.doctype.web_form import web_form as native
 
     if web_form != WEB_FORM:
-        return native.accept(web_form, data, web_form_request_key)
+        return _forward_to_native_accept(native.accept, web_form, data, args, web_form_request_key, kwargs)
+
+    if web_form_request_key is None and args:
+        web_form_request_key = args[0]
 
     payload = json.loads(data) if isinstance(data, str) else dict(data)
     docname = payload.get("name")
@@ -494,7 +522,9 @@ def accept(web_form, data, web_form_request_key=None):
     payload = prepare_attachments(payload, doc)
 
     with customer_save():
-        result = native.accept(web_form, frappe.as_json(payload), web_form_request_key)
+        result = _forward_to_native_accept(
+            native.accept, web_form, frappe.as_json(payload), (), web_form_request_key, {}
+        )
 
     after = frappe.get_doc("Test Request", bound)
     changed = diff(before, snapshot(after))

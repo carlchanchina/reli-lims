@@ -353,5 +353,64 @@ class ConfirmationCoverageTest(unittest.TestCase):
         self.assertIn("客户补充附件", labels)
 
 
+class AcceptOverrideContractTest(unittest.TestCase):
+    def test_verify_native_accept_contract_checks_required_parameters(self):
+        def good_accept(web_form, data, web_form_request_key=None, for_payment=False):
+            return None
+
+        def broken_accept(web_form, data):
+            return None
+
+        params = customer_share.verify_native_accept_contract(good_accept)
+        self.assertIn("web_form_request_key", params)
+        with self.assertRaises(RuntimeError):
+            customer_share.verify_native_accept_contract(broken_accept)
+
+    def test_non_customer_web_form_forwards_new_kwargs_and_drops_unknown_form_keys(self):
+        captured = {}
+
+        def native_accept(web_form, data, web_form_request_key=None, for_payment=False):
+            captured["args"] = (web_form, data, web_form_request_key, for_payment)
+            return {"ok": True}
+
+        native_mod = types.ModuleType("frappe.website.doctype.web_form.web_form")
+        native_mod.accept = native_accept
+        pkg_website = types.ModuleType("frappe.website")
+        pkg_doctype = types.ModuleType("frappe.website.doctype")
+        pkg_web_form = types.ModuleType("frappe.website.doctype.web_form")
+        pkg_web_form.web_form = native_mod
+
+        saved = {}
+        injected = {
+            "frappe.website": pkg_website,
+            "frappe.website.doctype": pkg_doctype,
+            "frappe.website.doctype.web_form": pkg_web_form,
+            "frappe.website.doctype.web_form.web_form": native_mod,
+        }
+        try:
+            for name, mod in injected.items():
+                saved[name] = sys.modules.get(name)
+                sys.modules[name] = mod
+
+            result = customer_share.accept(
+                "other-web-form",
+                "{}",
+                web_form_request_key="tok-non-sensitive",
+                for_payment=True,
+                unexpected_extra_field="ignored",
+            )
+            self.assertEqual(result, {"ok": True})
+            self.assertEqual(
+                captured["args"],
+                ("other-web-form", "{}", "tok-non-sensitive", True),
+            )
+        finally:
+            for name, old in saved.items():
+                if old is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = old
+
+
 if __name__ == "__main__":
     unittest.main()
