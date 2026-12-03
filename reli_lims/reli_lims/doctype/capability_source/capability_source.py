@@ -5,6 +5,16 @@ from frappe import _
 from frappe.model.document import Document
 
 
+def _allow_historical_preview_import():
+    conf = getattr(frappe, "conf", None) or {}
+    flags = getattr(frappe, "flags", None)
+    return bool(
+        conf.get("developer_mode")
+        and conf.get("reli_lims_allow_historical_preview_import")
+        and getattr(flags, "in_cnas_dev_import", False)
+    )
+
+
 class CapabilitySource(Document):
     def validate(self):
         old = self.get_doc_before_save()
@@ -19,7 +29,7 @@ class CapabilitySource(Document):
             frappe.throw(_("有效期不能早于签发日期。"))
 
         if self.documents_review_status != "Approved" and not (
-            frappe.local.site == "carl" and frappe.flags.in_cnas_dev_import
+            _allow_historical_preview_import()
             and self.documents_review_status == "Historical Preview"
         ):
             frappe.throw(_("仅允许导入 wekona_documents 中已审核通过的结构化文档。"))

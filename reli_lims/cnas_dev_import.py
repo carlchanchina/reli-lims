@@ -12,8 +12,8 @@ def insert(doctype, **values):
 
 
 def apply(batch_path):
-    if frappe.local.site != "carl" or not frappe.conf.developer_mode:
-        frappe.throw("This historical import is restricted to the Carl development site.")
+    if not (frappe.conf.developer_mode and frappe.conf.get("reli_lims_allow_historical_preview_import")):
+        frappe.throw("This historical import requires developer_mode and reli_lims_allow_historical_preview_import.")
     with open(batch_path, encoding="utf-8") as stream:
         batch = json.load(stream)
     digest = batch.pop("digest")
