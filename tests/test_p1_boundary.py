@@ -222,7 +222,7 @@ class IntakeContractDelegationTest(unittest.TestCase):
                 set_values,
             )
 
-    def test_cleanup_fails_closed_when_scope_not_ready(self):
+    def test_cleanup_defers_when_scope_not_ready(self):
         from tests.test_four_repo_closure import module
 
         with module("integration_setup") as (api, frappe):
@@ -231,13 +231,55 @@ class IntakeContractDelegationTest(unittest.TestCase):
             frappe.delete_doc = lambda dt, name, **kw: deleted.append((dt, name))
             frappe.get_all = lambda doctype, **kw: ["PERM-Incoming Document"]
 
-            # No wekona_documents_scoped_clients entry for the bridge user: must abort
-            # before touching the legacy grants so access is neither widened nor blocked.
+            # No wekona_documents_scoped_clients entry for the bridge user: the patch
+            # must keep the legacy grants and let migrate continue (no throw).
             frappe.conf.pop("wekona_documents_scoped_clients", None)
             with patch("importlib.util.find_spec", return_value=object()):
-                with self.assertRaises(ValueError):
-                    api.cleanup_legacy_documents_permissions()
+                result = api.cleanup_legacy_documents_permissions()
+
+            self.assertEqual(result["status"], "deferred")
+            self.assertTrue(result["gaps"])
             self.assertEqual(deleted, [])
+
+    def test_cleanup_is_noop_without_legacy_permissions(self):
+        from tests.test_four_repo_closure import module
+
+        with module("integration_setup") as (api, frappe):
+            deleted = []
+            frappe.delete_doc = lambda dt, name, **kw: deleted.append((dt, name))
+            frappe.get_all = lambda doctype, **kw: []
+            frappe.conf.pop("wekona_documents_scoped_clients", None)
+
+            # Nothing to clean: the readiness gate must not even be consulted, so a
+            # fresh site never fails migrate because wekona_documents' role is created
+            # later in its own after_migrate.
+            result = api.cleanup_legacy_documents_permissions()
+
+            self.assertEqual(result["status"], "nothing_to_clean")
+            self.assertEqual(deleted, [])
+
+    def test_scope_gaps_require_template_and_ai_provider_allowlists(self):
+        from tests.test_four_repo_closure import module
+
+        with module("integration_setup") as (api, frappe):
+            frappe.db.exists = Mock(return_value=True)
+            frappe.conf.update({
+                "reli_lims_cnas_extraction_profile": "PROFILE-1",
+                "reli_lims_cnas_ai_provider": "PROVIDER-1",
+                "wekona_documents_scoped_clients": {
+                    "bridge@example.invalid": {
+                        "source_apps": ["reli_lims"],
+                        "templates": [],
+                        "ai_providers": [],
+                        "schemas": [],
+                    },
+                },
+            })
+            with patch("importlib.util.find_spec", return_value=object()):
+                gaps = api.documents_scope_gaps()
+
+            self.assertTrue(any("templates" in gap for gap in gaps))
+            self.assertTrue(any("ai_providers" in gap for gap in gaps))
 
     def test_after_migrate_never_deletes_cross_app_permissions(self):
         from tests.test_four_repo_closure import module

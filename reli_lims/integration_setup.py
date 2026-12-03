@@ -26,12 +26,48 @@ LEGACY_DOCUMENTS_DOCTYPES = (
 )
 
 
+def _as_names(values) -> tuple[str, ...]:
+    if not values:
+        return ()
+    if isinstance(values, str):
+        values = [values]
+    if not isinstance(values, (list, tuple, set)):
+        return ()
+    return tuple(str(v).strip() for v in values if isinstance(v, str) and str(v).strip())
+
+
+def _log(level: str, message: str, *args):
+    logger = getattr(frappe, "logger", None)
+    if logger is None:
+        return
+    getattr(logger("reli_lims"), level)(message, *args)
+
+
 def _scoped_client_entry(user: str):
     clients = frappe.conf.get(SCOPED_CLIENTS_CONF_KEY)
     if not isinstance(clients, dict) or not user:
         return None
     entry = clients.get(user)
     return entry if isinstance(entry, dict) else None
+
+
+def _scoped_hook_gaps():
+    """Check that wekona_documents itself registered its scoped-access hooks."""
+    get_hooks = getattr(frappe, "get_hooks", None)
+    if get_hooks is None:  # unit-test stubs
+        return []
+    gaps = []
+    for hook_name in ("has_permission", "permission_query_conditions"):
+        targets = {}
+        for item in get_hooks(hook_name) or []:
+            if isinstance(item, dict):
+                targets.update(item)
+        method = str(targets.get("Incoming Document") or "")
+        if not method.startswith("wekona_documents.services.scoped_access."):
+            gaps.append(
+                f"{hook_name}['Incoming Document'] 未指向 wekona_documents.services.scoped_access"
+            )
+    return gaps
 
 
 def documents_scope_gaps():
@@ -58,19 +94,34 @@ def documents_scope_gaps():
     entry = _scoped_client_entry(bridge_user)
     if not entry:
         gaps.append(f"{SCOPED_CLIENTS_CONF_KEY} 未配置 {bridge_user} 的 scoped client")
-    elif "reli_lims" not in (entry.get("source_apps") or []):
-        gaps.append(f"{SCOPED_CLIENTS_CONF_KEY}[{bridge_user}].source_apps 未包含 reli_lims")
+    else:
+        if "reli_lims" not in _as_names(entry.get("source_apps")):
+            gaps.append(f"{SCOPED_CLIENTS_CONF_KEY}[{bridge_user}].source_apps 未包含 reli_lims")
+        expected_template = frappe.conf.get("reli_lims_cnas_extraction_profile")
+        if expected_template and expected_template not in _as_names(entry.get("templates")):
+            gaps.append(
+                f"{SCOPED_CLIENTS_CONF_KEY}[{bridge_user}].templates 未包含 "
+                f"reli_lims_cnas_extraction_profile={expected_template}"
+            )
+        expected_provider = frappe.conf.get("reli_lims_cnas_ai_provider")
+        if expected_provider and expected_provider not in _as_names(entry.get("ai_providers")):
+            gaps.append(
+                f"{SCOPED_CLIENTS_CONF_KEY}[{bridge_user}].ai_providers 未包含 "
+                f"reli_lims_cnas_ai_provider={expected_provider}"
+            )
 
     if bridge_user and not frappe.db.exists(
         "Has Role", {"parent": bridge_user, "parenttype": "User", "role": SCOPED_SERVICE_ROLE}
     ):
         gaps.append(f"{bridge_user} 未持有角色 {SCOPED_SERVICE_ROLE}")
 
+    gaps.extend(_scoped_hook_gaps())
+
     return gaps
 
 
 def assert_documents_scope_ready():
-    """Fail closed: refuse to drop the legacy grants until the new model is ready."""
+    """Strict gate for manual runs: refuse to drop the legacy grants until ready."""
     gaps = documents_scope_gaps()
     if gaps:
         frappe.throw(
@@ -107,13 +158,31 @@ def assert_no_legacy_documents_permissions():
 def cleanup_legacy_documents_permissions(*, require_ready_scope: bool = True, verify_removed: bool = True):
     """One-shot removal of legacy ``LIMS Portal Adapter`` Custom DocPerms.
 
-    Must run once from the P1-B patch (not on every ``after_migrate``). It verifies the
-    Wekona Documents scoped-access model before and after removal so a half-applied
-    deployment fails closed instead of widening or blocking permissions.
-    """
-    if require_ready_scope:
-        assert_documents_scope_ready()
+    Runs once from the P1-B patch (never from ``after_migrate``). It is deliberately
+    non-blocking for ``bench migrate``:
 
+    * no legacy grant -> return immediately, without touching the readiness gate
+      (new/minimal sites must not fail migrate, and the ``Document Scoped Service``
+      role is created by wekona_documents' ``after_migrate`` which runs later);
+    * legacy grant + scope not ready -> keep the grant, log a warning and report
+      ``deferred`` so operations can finish the two-phase rollout and re-run
+      ``cleanup_deferred_documents_permissions``.
+    """
+    legacy = legacy_documents_permissions()
+    if not legacy:
+        return {"status": "nothing_to_clean", "deleted": 0, "gaps": []}
+
+    gaps = documents_scope_gaps() if require_ready_scope else []
+    if gaps:
+        _log(
+            "warning",
+            "P1-B deferred legacy LIMS Portal Adapter DocPerm cleanup; Wekona Documents "
+            "scoped access not ready: %s",
+            "；".join(gaps),
+        )
+        return {"status": "deferred", "deleted": 0, "gaps": gaps, "pending": legacy}
+
+    deleted = 0
     for doctype in LEGACY_DOCUMENTS_DOCTYPES:
         if not frappe.db.exists("DocType", doctype):
             continue
@@ -124,11 +193,20 @@ def cleanup_legacy_documents_permissions(*, require_ready_scope: bool = True, ve
         )
         for perm_name in names:
             frappe.delete_doc("Custom DocPerm", perm_name, ignore_permissions=True)
+            deleted += 1
         if names:
             frappe.clear_cache(doctype=doctype)
 
     if verify_removed:
         assert_no_legacy_documents_permissions()
+
+    return {"status": "cleaned", "deleted": deleted, "gaps": []}
+
+
+def cleanup_deferred_documents_permissions():
+    """Manual follow-up after the two-phase rollout is complete."""
+    assert_documents_scope_ready()
+    return cleanup_legacy_documents_permissions(require_ready_scope=True, verify_removed=True)
 
 
 def backfill_documents_provenance():
