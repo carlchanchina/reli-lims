@@ -50,13 +50,19 @@ def test_workbench_links_remain_native_and_are_translated():
 def test_workspace_labels_are_chinese_unique_and_ordered():
     docs = [json.loads(path.read_text()) for path in (ROOT / 'reli_lims/workspace').glob('*/*.json')]
     labels = [doc['label'] for doc in docs]
-    assert len(docs) == 4, labels
-    assert len(set(labels)) == 4, f'重复工作区标签：{labels}'
-    assert set(labels) == {'工作台首页', '商业接单中心', '检测履约中心', '实验室能力中心'}
+    assert len(docs) == 5, labels
+    assert len(set(labels)) == 5, f'重复工作区标签：{labels}'
+    visible = [doc for doc in docs if not doc.get('is_hidden')]
+    visible_labels = [doc['label'] for doc in visible]
+    assert set(visible_labels) == {'RELI LIMS V2', '商业接单中心', '检测履约中心', '实验室能力中心'}
+    hidden_labels = [doc['label'] for doc in docs if doc.get('is_hidden')]
+    assert hidden_labels == ['工作台首页']
     for label in labels:
+        if label == 'RELI LIMS V2':
+            continue
         assert not re.search('[A-Za-z]', label), f'侧边栏文案必须为中文：{label}'
     sequences = [doc['sequence_id'] for doc in docs]
-    assert len(set(sequences)) == 4, f'工作区排序重复：{sequences}'
+    assert len(set(sequences)) == 5, f'工作区排序重复：{sequences}'
 
 
 def test_no_legacy_dictionary_references_remain():

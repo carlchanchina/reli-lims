@@ -418,3 +418,34 @@ Demo Only,演示能力（非认可）
 Blocked,被拦截
 Publishable,可发布
 Laboratory Equipment Scope,实验设备适用范围
+RELI LIMS V2,检测工作台
+Accepted At,接受时间
+Accepted By,接受人
+Actor,操作主体
+Actor Id,操作主体标识
+Capability,检测能力
+Capability Eligibility Event,能力准入事件
+Capability Source Status,能力来源状态
+Capability Upload,能力上传记录
+Content Hash,内容哈希
+Dedupe Key,去重键
+Document,单据
+Error Code,错误代码
+Organization Id,组织标识
+Parse Run,解析记录
+Parser Version,解析器版本
+Payload Hash,载荷哈希
+Previous Request,上一请求
+Quotation,报价单
+Quotation Portal Acceptance,门户报价确认记录
+Reason,原因
+Request Id,请求标识
+Request Key,请求密钥
+Reused Request,复用请求
+Revision,修订号
+Snapshot,快照
+Source,来源
+Source Instance,来源实例
+State,状态
+revoked,已撤销
+superseded,已替代
