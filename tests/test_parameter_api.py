@@ -3,7 +3,6 @@
 这些用例离线跑（用最小的假 frappe 模块），覆盖三类此前会打成 500 的入参：
 歧义单位、非字符串参数、无键解析。
 """
-import importlib
 import sys
 import types
 import unittest
@@ -13,15 +12,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 def _install_fake_frappe():
-    """把最小的 frappe 塞进 sys.modules，只提供 API 模块 import 期与调用期用到的东西。"""
+    """把最小的 frappe 塞进 sys.modules，只提供 API 模块 import 期与调用期用到的东西。
+
+    本模块是离线契约测试，需要完全可控的 fake，所以无条件覆盖并**保存原值**，
+    由 tearDownModule 精确恢复——否则装了真 Frappe 的机器上会一直遮蔽真实模块。
+    `__version__` 也给上：别的测试可能拿它做守卫。
+    """
+    previous = sys.modules.get("frappe")
     fake = types.ModuleType("frappe")
+    fake.__version__ = "15.0.0"
     fake.whitelist = lambda *args, **kwargs: (lambda func: func)
     fake.DoesNotExistError = type("DoesNotExistError", (Exception,), {})
     fake.PermissionError = type("PermissionError", (Exception,), {})
     fake.flags = {}
     fake.throw = lambda message: (_ for _ in ()).throw(RuntimeError(message))
     fake.get_doc = lambda *args, **kwargs: None
-    previous = sys.modules.get("frappe")
     sys.modules["frappe"] = fake
     return previous
 
@@ -40,14 +45,9 @@ def tearDownModule():
         sys.modules.pop("frappe", None)
     else:
         sys.modules["frappe"] = _previous_frappe
-    # 模块级 `import frappe` 已经把假模块绑到 parameter_api.frappe 上，只恢复 sys.modules
-    # 不够——后续测试经 parameter_api 调用仍会拿到假 get_doc（静默返回 None）。
-    try:
-        importlib.reload(parameter_api)
-    except ImportError:
-        # 离线环境本来没有 frappe，没法 reload 成真的；置 None 比留假对象诚实：
-        # 后续误用会立刻 AttributeError，而不是被假模块掩盖。
-        parameter_api.frappe = None
+    # 模块级 `import frappe` 已把假模块绑到 parameter_api.frappe 上：只恢复 sys.modules
+    # 不够，模块全局也要跟着指回去（可能是别人的 fake、真 Frappe，或确实没有）。
+    parameter_api.frappe = sys.modules.get("frappe")
 
 
 class TestConvertValueContract(unittest.TestCase):
@@ -95,6 +95,104 @@ class TestParseContract(unittest.TestCase):
         result = parameter_api.parse("2天")
         self.assertTrue(result["ok"])
         self.assertEqual(result["canonical_value"], 48)
+
+    def test_overflowing_magnitude_does_not_raise(self):
+        # 400 位数字：float() 得到 inf，_as_number 抛 ValueError。必须在解析入口收住，
+        # 否则 parse_quantity 的异常会一路冒到 whitelisted 方法变成 500。
+        self.assertFalse(parameter_api.parse("9" * 400 + "h")["ok"])
+
+    def test_overflowing_conversion_does_not_raise(self):
+        # 1e308 GHz -> Hz 溢出成 inf：Infinity 不是合法 JSON，客户端 JSON.parse 会失败
+        result = parameter_api.parse("9" * 308 + "GHz")
+        self.assertFalse(result["ok"])
+
+
+class TestConvertOverflowContract(unittest.TestCase):
+    def test_conversion_overflow_is_reported_not_returned_as_infinity(self):
+        result = parameter_api.convert_value(1e308, "GHz", "Hz")
+        self.assertFalse(result["ok"])
+        self.assertIn("溢出", result["message"])
+
+    def test_non_finite_input_is_rejected(self):
+        for raw in (float("nan"), float("inf")):
+            self.assertFalse(parameter_api.convert_value(raw, "°C", "K")["ok"], raw)
+
+
+class _FakeAsset:
+    def __init__(self, rows, values=None, permission_error=None):
+        self.name = "EQ-001"
+        self.asset_name = "高低温试验箱"
+        self.values = values if values is not None else {
+            "custom_reli_specs": rows,
+            "custom_reli_laboratory": "LAB-01",
+            "custom_reli_category": "climate",
+            "custom_reli_calibration_until": None,
+        }
+        self._permission_error = permission_error
+
+    def check_permission(self, perm):
+        if self._permission_error is not None:
+            raise self._permission_error
+
+    def get(self, name):
+        return self.values.get(name)
+
+
+class TestEquipmentSpecsContract(unittest.TestCase):
+    """equipment_specs 是唯一读 Asset 并做权限检查的只读接口（第 7 轮评审建议补契约用例）。"""
+
+    def setUp(self):
+        # 必须用 parameter_api 实际绑定的那个对象：discover 下 sys.modules["frappe"]
+        # 可能已被别的测试换成另一个 fake，两者的 get_doc 不是同一个。
+        self.frappe = parameter_api.frappe
+        self._original_get_doc = self.frappe.get_doc
+
+    def tearDown(self):
+        self.frappe.get_doc = self._original_get_doc
+
+    def _serve(self, asset):
+        self.frappe.get_doc = lambda *args, **kwargs: asset
+
+    def test_missing_asset_returns_ok_false(self):
+        def raise_missing(*args, **kwargs):
+            raise self.frappe.DoesNotExistError("not found")
+
+        self.frappe.get_doc = raise_missing
+        result = parameter_api.equipment_specs("NOPE")
+        self.assertFalse(result["ok"])
+        self.assertIn("设备不存在", result["message"])
+
+    def test_permission_error_is_raised_not_disguised_as_ok_false(self):
+        # 403 必须让调用方看见：把「没权限读」伪装成「没有规格」会让 Agent 把受限设备当空规格匹配
+        denial = self.frappe.PermissionError("nope")
+        self._serve(_FakeAsset([], permission_error=denial))
+        with self.assertRaises(self.frappe.PermissionError):
+            parameter_api.equipment_specs("EQ-001")
+
+    def test_dirty_row_reports_canonical_error(self):
+        dirty = _FakeAsset([{
+            "parameter_key": "temperature", "relation": "range",
+            "unit": "°C", "min_value": 0, "max_value": 0,
+        }])
+        self._serve(dirty)
+        result = parameter_api.equipment_specs("EQ-001")
+        self.assertTrue(result["ok"])
+        self.assertIn("error", result["specs"][0]["canonical"])
+        # 有一行算不出来的规格，指纹必须和「完全没有规格」不同，否则审计看不出被改坏
+        self._serve(_FakeAsset([]))
+        clean = parameter_api.equipment_specs("EQ-001")
+        self.assertNotEqual(result["spec_fingerprint"], clean["spec_fingerprint"])
+
+    def test_valid_row_exposes_canonical_and_assumptions(self):
+        self._serve(_FakeAsset([{
+            "parameter_key": "load", "relation": "range",
+            "unit": "kg", "min_value": 0, "max_value": 500,
+        }]))
+        spec = parameter_api.equipment_specs("EQ-001")["specs"][0]
+        self.assertEqual(spec["canonical"]["unit"], "N")
+        self.assertEqual(spec["canonical"]["max"], 4903.325)
+        # 质量当力算属于约定，必须回传，否则 #37 会把 500 kg 当 500 N 用
+        self.assertEqual(spec["assumptions"], ["kg_as_kgf"])
 
 
 if __name__ == "__main__":

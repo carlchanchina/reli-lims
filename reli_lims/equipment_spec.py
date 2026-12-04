@@ -130,6 +130,15 @@ def validate_spec_row(row, label=None):
     if source and source not in SPEC_SOURCES:
         errors.append(f"{label}：source {source!r} 非法（可用：{', '.join(SPEC_SOURCES)}）。")
 
+    # 模块第 1 条硬规则是「规格必须能落到规范单位」：前面逐项校验还不等于能算出来，
+    # 用 bounds() 当入库门禁补齐——relation 非法、单边缺边、负容差、换算溢出这些
+    # 「能存但算不出来」的行，要在保存时就报红条，而不是等 covers() 读到才报 spec_invalid。
+    if not errors:
+        try:
+            bounds(row)
+        except ValueError as exc:
+            errors.append(f"{label}：{exc}")
+
     return errors
 
 
@@ -188,9 +197,19 @@ def bounds(row, target_unit=None):
     # 不能回读另一侧——Frappe 的 Float 列是 NOT NULL DEFAULT 0，空白边界落库后一律变 0.0，
     # 回读会把「未填」当成真实的 0：max_only 5 变成 range 0~5，负值需求全被误拒；
     # min_only 500 变成 range 500~0，正数需求全被误拒。
+    if relation not in SPEC_RELATIONS:
+        # 非法 relation 不能落进 range 分支：{"relation":"bogus", min:-40, max:180}
+        # 会被当成一台真能做 -40~180 °C 的设备判 exact。
+        raise ValueError(f"relation={relation!r} 非法（可用：{', '.join(SPEC_RELATIONS)}）")
     if relation == "max_only":
+        if high is None:
+            # 只填了 relation 没填上限的行会退化成 (None, None) 并判 probable，
+            # 比直接报 spec_invalid 更容易被当成「可能有能力」收录。
+            raise ValueError("relation=max_only 必须填上限")
         low = None
     elif relation == "min_only":
+        if low is None:
+            raise ValueError("relation=min_only 必须填下限")
         high = None
     elif relation == "nominal_tolerance":
         if nominal is None or tolerance is None:
@@ -198,13 +217,16 @@ def bounds(row, target_unit=None):
             # Float 列 NOT NULL DEFAULT 0，脏行会静默变成 (0.0, 0.0) 的「零点量程」，
             # 既能骗到 exact 匹配，也会让 fingerprint/equipment_specs 给出误导性的 0 量程。
             raise ValueError("relation=nominal_tolerance 必须填标称值与容差")
+        if tolerance < 0:
+            # 负容差会算出 low > high 的反向区间，equipment_specs() 的 canonical 会照原样输出
+            raise ValueError("relation=nominal_tolerance 的容差不能为负")
         low, high = nominal - tolerance, nominal + tolerance
     elif relation == "single_value":
         if nominal is None:
             raise ValueError("relation=single_value 必须填标称值，不能用下限代替")
         low = high = nominal
     else:
-        # relation 缺省或 range：必须是真区间。validate_spec_row() 会拒绝缺边与 0–0，
+        # relation == "range"：必须是真区间。validate_spec_row() 会拒绝缺边与 0–0，
         # 但那只挂在父 Asset 的 validate 上——直接改子表行（子表 API / 导入 / 手工 DB）
         # 可以绕过去，而 covers() / coverage() / equipment_specs() 直接读这些行：
         # 整行空着落库的 0–0 会让 0 值需求判 exact，双边为空会判 probable。
@@ -512,10 +534,16 @@ def calibration_status(valid_until, on_date=None):
         check_date = check_date.date()
     elif isinstance(check_date, str):
         check_date = _parse_date(check_date)
+    elif not isinstance(check_date, date):
+        check_date = None
     if isinstance(valid_until, datetime):
         valid_until = valid_until.date()
     elif isinstance(valid_until, str):
         valid_until = _parse_date(valid_until)
+    elif valid_until is not None and not isinstance(valid_until, date):
+        # 非 date 的 truthy 值（如 list）会在下面的日期减法处抛 TypeError；
+        # 本函数是公开纯函数，类型不符按「无法判断」处理。
+        return "unknown"
     if not valid_until or not check_date:
         # 基准日或有效期解析不出来就是 unknown，不能让调用方吃 TypeError
         return "unknown"
@@ -538,12 +566,15 @@ def fingerprint(rows):
     for row in rows or []:
         key = _row_get(row, "parameter_key")
         if not isinstance(key, str) or key not in dictionary.PARAMETERS:
+            # 脏行不参与量程比较，但必须留占位：否则「整表脏」与「完全没有规格」
+            # 会算出同一个指纹，审核留痕看不出设备规格已被改坏。
+            normalized.append({"invalid": f"parameter_key={key!r}"})
             continue
         try:
             low, high, _ = bounds(row, dictionary.PARAMETERS[key]["canonical_unit"])
-        except ValueError:
-            # 非法行（单位不属于该参数等）不参与指纹；入库前 validate_specs 已经拦一道，
-            # 这里容忍历史/导入脏数据，避免整份指纹算不出来。
+        except ValueError as exc:
+            # 入库前 validate_specs 已经拦一道，这里容忍历史/导入脏数据，避免整份指纹算不出来。
+            normalized.append({"invalid": str(exc)})
             continue
         low, high = _clean_number(low), _clean_number(high)
         axis = _row_get(row, "axis")

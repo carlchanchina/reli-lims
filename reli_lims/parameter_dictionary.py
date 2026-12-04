@@ -216,6 +216,10 @@ AMBIGUOUS_UNITS = {
 
 def resolve_unit(text, key=None):
     """单位写法 -> (规范单位, 所属参数键)。无法识别或跨参数歧义时抛 ValueError。"""
+    if key is not None and not isinstance(key, str):
+        # 非字符串键在下面 `key not in unit_index` 会抛 TypeError: unhashable，
+        # 而本函数对其他非法入参一律抛 ValueError，调用方按 ValueError 兜底会漏掉。
+        raise ValueError(f"参数键必须是字符串，实际 {type(key).__name__}")
     unit_index = _build_indexes()[0]
     norm = _norm_text(text)
     if not norm:
@@ -254,6 +258,11 @@ def convert(value, from_unit, to_unit, key=None):
     factor_dst, offset_dst = PARAMETERS[dst_key]["units"][dst_unit]
     base = number * factor_src + offset_src
     result = (base - offset_dst) / factor_dst
+    # 输入有限不代表结果有限：1e308 GHz 乘 1e9 直接溢出成 inf，序列化成 JSON 就是
+    # `Infinity`（非法 JSON，客户端 JSON.parse 会失败），流进匹配还会污染 gaps/delta。
+    if not math.isfinite(result):
+        raise ValueError(
+            f"换算溢出：{value!r} {src_unit} -> {dst_unit} 超出可表示范围")
     # 消掉 47.99999999999999 这类浮点噪声；用 12 位有效数字而不是固定小数位，
     # 否则 1 s -> 0.000278 h 这种小值会被截得再换回来对不上。
     return float(f"{result:.12g}")
@@ -293,14 +302,21 @@ def parse_quantity(text, key=None):
         unit, key = resolve_unit(unit_text, key)
     except ValueError:
         return None
-    value = _as_number(raw_value)
+    try:
+        # `_as_number` 对非有限数与超长数字串（float("9"*400) = inf）抛 ValueError，
+        # `to_canonical` 可能因换算溢出抛 ValueError：两者都只该让本片段解析失败，
+        # 不能让 500 冒到 API 层——这是「宁可返回 None 也不猜」的入口契约。
+        value = _as_number(raw_value)
+        canonical_value = to_canonical(value, unit, key)
+    except (ValueError, TypeError):
+        return None
     assumptions = conversion_assumptions(key, unit)
     return {
         "key": key,
         "unit": unit,
         "value": value,
         "canonical_unit": PARAMETERS[key]["canonical_unit"],
-        "canonical_value": to_canonical(value, unit, key),
+        "canonical_value": canonical_value,
         "assumptions": assumptions,
         "dictionary_version": DICTIONARY_VERSION,
     }

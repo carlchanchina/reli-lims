@@ -424,9 +424,18 @@ class TestFingerprint(unittest.TestCase):
     def test_invalid_rows_are_skipped_instead_of_raising(self):
         broken = row(unit="%RH")  # 温度参数配湿度单位
         self.assertTrue(equipment_spec.fingerprint([broken]))
-        self.assertEqual(
+
+    def test_invalid_rows_still_change_the_fingerprint(self):
+        # 脏行不参与量程比较，但必须让指纹变化：否则「有一条规格被改坏」与「没有这条规格」
+        # 算同一个指纹，审核留痕就看不出设备规格被改坏，#37 会继续沿用旧结论。
+        broken = row(unit="%RH")
+        self.assertNotEqual(
             equipment_spec.fingerprint([broken, row()]),
             equipment_spec.fingerprint([row()]),
+        )
+        self.assertNotEqual(
+            equipment_spec.fingerprint([broken]),
+            equipment_spec.fingerprint([]),
         )
 
 
@@ -784,6 +793,58 @@ class TestNonFiniteRequirement(unittest.TestCase):
             row(), {"parameter_key": "temperature", "value": 25, "min": -70})
         self.assertEqual(match_type, "out_of_scope")
         self.assertEqual(gaps[0]["reason"], "requirement_invalid")
+
+
+class TestBoundsRelationGuard(unittest.TestCase):
+    """bounds() 必须自己守住 relation（第 7 轮评审第 2 条）。
+
+    子表行绕过父 Asset 的 validate 后，未知 relation 落进 range 分支会被当成真实能力，
+    max_only/min_only 缺边会退化成 (None, None) 判 probable，负容差会产出反向区间。
+    """
+
+    def test_unknown_relation_is_not_treated_as_range(self):
+        bogus = row(relation="bogus", min_value=-40, max_value=180)
+        match_type, gaps = equipment_spec.covers(bogus, {"parameter_key": "temperature", "value": 85})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "spec_invalid")
+
+    def test_max_only_without_upper_bound_is_spec_invalid(self):
+        broken = row(relation="max_only", min_value=None, max_value=None)
+        match_type, gaps = equipment_spec.covers(broken, {"parameter_key": "temperature", "value": 85})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "spec_invalid")
+
+    def test_min_only_without_lower_bound_is_spec_invalid(self):
+        broken = row(relation="min_only", min_value=None, max_value=None)
+        match_type, gaps = equipment_spec.covers(broken, {"parameter_key": "temperature", "value": 85})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "spec_invalid")
+
+    def test_negative_tolerance_is_spec_invalid(self):
+        broken = row(relation="nominal_tolerance", min_value=None, max_value=None,
+                     nominal_value=100, tolerance=-5)
+        match_type, _ = equipment_spec.covers(broken, {"parameter_key": "temperature", "value": 100})
+        self.assertEqual(match_type, "out_of_scope")
+
+    def test_validate_spec_row_rejects_unknown_relation(self):
+        errors = equipment_spec.validate_spec_row(row(relation="bogus"))
+        self.assertTrue(any("relation" in e for e in errors))
+
+    def test_validate_spec_row_guards_unrepresentable_rows(self):
+        # 「规格必须能落到规范单位」要用 bounds() 兜底，否则能存但算不出来的行会流进匹配
+        errors = equipment_spec.validate_spec_row(row(min_value=0, max_value=0))
+        self.assertTrue(any("点值" in e or "大于等于" in e for e in errors))
+
+
+class TestCalibrationStatusTypes(unittest.TestCase):
+    """公开纯函数遇到非 date 类型应按 unknown 处理，不该抛 TypeError（第 7 轮评审建议）。"""
+
+    def test_non_date_valid_until_is_unknown(self):
+        self.assertEqual(equipment_spec.calibration_status(["2026-01-01"]), "unknown")
+        self.assertEqual(equipment_spec.calibration_status(12345), "unknown")
+
+    def test_non_date_reference_date_is_unknown(self):
+        self.assertEqual(equipment_spec.calibration_status("2026-01-01", on_date=[1]), "unknown")
 
 
 if __name__ == "__main__":

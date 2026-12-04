@@ -3,7 +3,11 @@
 覆盖 issue #36 点名的三类：别名归一、单位换算（2 天→48 h、85 度→85 °C）、
 字典自身的一致性（别名不重复、基准单位存在、换算系数合法）。
 """
+import sys
 import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from reli_lims import parameter_dictionary as dictionary
 
@@ -177,6 +181,36 @@ class TestDictionaryIntegrity(unittest.TestCase):
             dictionary.DIMENSION_AXES,
             ("length", "width", "height", "depth", "diameter", "diagonal", "other"),
         )
+
+
+class TestFiniteGuards(unittest.TestCase):
+    """换算与解析必须守住有限数：溢出会让 API 返回非法 JSON 的 Infinity（第 7 轮评审第 1 条）。"""
+
+    def test_conversion_overflow_raises_value_error(self):
+        # 1e308 GHz -> Hz 乘 1e9 直接溢出成 inf
+        with self.assertRaises(ValueError) as ctx:
+            dictionary.convert(1e308, "GHz", "Hz")
+        self.assertIn("溢出", str(ctx.exception))
+
+    def test_non_finite_input_is_rejected(self):
+        for raw in (float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                dictionary.convert(raw, "°C", "K")
+
+    def test_parse_quantity_returns_none_for_overflowing_magnitude(self):
+        # float("9"*400) 是 inf：_as_number 抛 ValueError，必须在解析入口收回 None
+        self.assertIsNone(dictionary.parse_quantity("9" * 400 + "h"))
+
+    def test_parse_quantity_returns_none_for_overflowing_conversion(self):
+        self.assertIsNone(dictionary.parse_quantity("9" * 308 + "GHz"))
+
+    def test_non_string_parameter_key_raises_value_error(self):
+        # 非字符串键在 `key not in unit_index` 会抛 TypeError，调用方按 ValueError 兜底会漏
+        for bad in (["temperature"], {"a": 1}):
+            with self.assertRaises(ValueError):
+                dictionary.resolve_unit("°C", bad)
+            with self.assertRaises(ValueError):
+                dictionary.convert(1, "°C", "K", bad)
 
 
 if __name__ == "__main__":

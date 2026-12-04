@@ -84,7 +84,9 @@ def parse(text, parameter=None):
         return {"ok": False, "message": f"parameter 必须是字符串或空，实际 {type(parameter).__name__}"}
     parsed = parameter_dictionary.parse_quantity(text, parameter or None)
     if not parsed:
-        hint = "（该单位在无参数键时有歧义，请同时传 parameter）" if parameter in (None, "") else ""
+        # 失败原因不止「单位歧义」一种（数值超长/换算溢出同样返回 None），
+        # 所以只在调用方没给参数时提示这个可行动作，不把原因说死。
+        hint = "（若单位含义取决于参数语境，请同时传 parameter）" if parameter in (None, "") else ""
         return {"ok": False, "message": f"无法解析为参数+数值+单位：{text!r}{hint}"}
     return dict(parsed, ok=True)
 
@@ -132,6 +134,9 @@ def equipment_specs(asset):
             "tolerance": row.get("tolerance"),
             "test_condition": row.get("test_condition"),
             "source": row.get("source") or None,
+            # kg / t 载荷按 kgf 换成 N 是约定，不是无损换算：不回传的话 #37 会把质量当力用
+            "assumptions": parameter_dictionary.conversion_assumptions(
+                row.get("parameter_key"), row.get("unit")),
         }
         specs.append(entry)
     return {
