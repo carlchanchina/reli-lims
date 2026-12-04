@@ -4,6 +4,7 @@ import sys
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from typing import ClassVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -793,6 +794,44 @@ class TestNonFiniteRequirement(unittest.TestCase):
             row(), {"parameter_key": "temperature", "value": 25, "min": -70})
         self.assertEqual(match_type, "out_of_scope")
         self.assertEqual(gaps[0]["reason"], "requirement_invalid")
+
+
+class TestRequirementConversionOverflow(unittest.TestCase):
+    """数值有限不代表换算后站得住（第 8 轮评审第 1 条）。
+
+    1e308 t 乘 9806.65 直接溢出。若放行，同一条脏需求会因设备恰好有/没有 load 行
+    得到三种结论：probable(spec_missing) / out_of_scope(spec_invalid) / 抛异常。
+    """
+
+    LOAD_ROW: ClassVar[dict] = {"parameter_key": "load", "unit": "t",
+                                "relation": "range", "min_value": 1, "max_value": 50}
+
+    def test_overflowing_value_is_requirement_invalid(self):
+        bad = {"parameter_key": "load", "value": 1e308, "unit": "t"}
+        match_type, gaps = equipment_spec.covers(self.LOAD_ROW, bad)
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "requirement_invalid")
+
+    def test_overflowing_interval_is_requirement_invalid(self):
+        for field in ("min", "max"):
+            bad = {"parameter_key": "load", field: 1e308, "unit": "t"}
+            match_type, gaps = equipment_spec.covers(self.LOAD_ROW, bad)
+            self.assertEqual(match_type, "out_of_scope", field)
+            self.assertEqual(gaps[0]["reason"], "requirement_invalid", field)
+
+    def test_same_conclusion_with_and_without_candidate_row(self):
+        bad = {"parameter_key": "load", "value": 1e308, "unit": "t"}
+        for rows in ([], [self.LOAD_ROW]):
+            result = equipment_spec.coverage(rows, [bad])[0]
+            self.assertEqual(result["match_type"], "out_of_scope", len(rows))
+            self.assertEqual(result["gaps"][0]["reason"], "requirement_invalid", len(rows))
+
+    def test_finite_value_in_canonical_unit_still_works(self):
+        # 1e308 N 本身是合法有限的规范值，不能一并拒掉
+        match_type, gaps = equipment_spec.covers(self.LOAD_ROW, {"parameter_key": "load", "value": 1e308})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertNotIn("reason", gaps[0])
+        self.assertEqual(gaps[0]["equipment"], 490332.5)  # 50 t → N
 
 
 class TestBoundsRelationGuard(unittest.TestCase):

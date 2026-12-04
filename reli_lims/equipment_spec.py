@@ -304,6 +304,18 @@ def requirement_error(requirement):
         # 同时给点值和区间时无法判断以哪个为准，静默优先 value 会让调用方以为区间生效
         return {"reason": "requirement_invalid",
                 "detail": "value 与 min/max 不能同时给出，请只表达一种需求"}
+
+    # 数值有限不代表换算后还站得住：1e308 t 乘 9806.65 直接溢出成 inf。
+    # 不在这里拦，covers() 要到 convert() 才炸，同一条脏需求会因设备恰好有/没有该参数行
+    # 得到三种结论：probable(spec_missing)、out_of_scope(spec_invalid)、直接抛异常。
+    canonical_unit = dictionary.PARAMETERS[key]["canonical_unit"]
+    source_unit = req_unit or canonical_unit
+    for field, number in numbers.items():
+        try:
+            dictionary.convert(number, source_unit, canonical_unit, key)
+        except (ValueError, TypeError) as exc:
+            return {"reason": "requirement_invalid",
+                    "detail": f"{field}={number!r} {source_unit} 换算到规范单位 {canonical_unit} 失败：{exc}"}
     return None
 
 
@@ -369,9 +381,19 @@ def covers(row, requirement, target_unit=None):
         return "out_of_scope", [{"reason": "unknown_unit", "detail": str(exc)}]
 
     gaps = []
+    # 需求侧的换算失败一律归 requirement_invalid：让它抛出去，coverage() 会把它记成
+    # spec_invalid（「需求脏」被归因成「设备脏」），#37 会照错方向去改设备数据。
+    def _convert_requirement(raw):
+        try:
+            return dictionary.convert(raw, req_unit, target_unit, key), None
+        except (ValueError, TypeError) as exc:
+            return None, {"reason": "requirement_invalid", "detail": str(exc)}
+
     has_value = requirement.get("value") not in (None, "")
     if has_value:
-        value = dictionary.convert(requirement["value"], req_unit, target_unit, key)
+        value, error = _convert_requirement(requirement["value"])
+        if error:
+            return "out_of_scope", [error]
         if spec_low is None and spec_high is None:
             return "probable", [{"reason": "spec_bounds_unknown", "required": value, "unit": target_unit}]
         if spec_low is not None and value < spec_low:
@@ -393,10 +415,15 @@ def covers(row, requirement, target_unit=None):
             return "probable", unknown
         return "exact", []
 
-    req_low = None if requirement.get("min") in (None, "") else dictionary.convert(
-        requirement["min"], req_unit, target_unit, key)
-    req_high = None if requirement.get("max") in (None, "") else dictionary.convert(
-        requirement["max"], req_unit, target_unit, key)
+    req_low = req_high = None
+    if requirement.get("min") not in (None, ""):
+        req_low, error = _convert_requirement(requirement["min"])
+        if error:
+            return "out_of_scope", [error]
+    if requirement.get("max") not in (None, ""):
+        req_high, error = _convert_requirement(requirement["max"])
+        if error:
+            return "out_of_scope", [error]
 
     if req_low is None and req_high is None:
         return "out_of_scope", [{"reason": "requirement_empty", "parameter_key": key}]
@@ -500,7 +527,8 @@ def coverage(rows, requirements):
             try:
                 match_type, gaps = covers(row, requirement)
             except ValueError as exc:
-                # 历史/导入脏行（如 single_value 缺标称值、单位不属于该参数）不得参与匹配
+                # covers() 内部已把行侧异常转成 spec_invalid、需求侧异常转成
+                # requirement_invalid，走到这里只剩意料之外的 ValueError，兜一道防 500。
                 match_type, gaps = "out_of_scope", [{"reason": "spec_invalid", "detail": str(exc)}]
             if match_type == "exact":
                 best, best_row = (match_type, gaps), row

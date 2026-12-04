@@ -41,6 +41,9 @@ PARAMETERS = {
             "k": "K", "开尔文": "K",
             "°f": "°F", "f": "°F", "华氏": "°F", "华氏度": "°F",
         },
+        # "t" 是有意的别名：参数名位置（Excel 表头写 t、正文「t=85」）按温度解释是常态，
+        # 单位位置上的 "t" 才是吨——那一侧由 AMBIGUOUS_UNITS 强制要求显式参数键，
+        # 两者入口不同，不会互相串（normalize_key 只做参数名归一，不碰单位）。
         "aliases": ["温度", "试验温度", "环境温度", "箱内温度", "temperature", "temp", "t"],
     },
     "humidity": {
@@ -279,8 +282,23 @@ def conversion_assumptions(key, *units):
 
     只有「质量当力算」一种：原文「箱体负载 500 kg」通常指质量，按 kgf 换成 N 是
     设备载荷语境的约定。不告知，调用方会当成无损换算。
+
+    units 允许是录入原文（「公斤」「KG」「吨」）：这里先归一到规范单位再比对。
+    只认 'kg' / 't' 字面量会漏掉最常见的中文写法——canonical 已按 kgf 换成 N，
+    assumptions 却是空的，下游照样把质量当力当成无损换算。
     """
-    if key == "load" and any(unit in ("kg", "t") for unit in units):
+    if key != "load":
+        return []
+    resolved = set()
+    for unit in units:
+        if unit in (None, ""):
+            continue
+        try:
+            resolved.add(resolve_unit(unit, key)[0])
+        except (ValueError, TypeError):
+            # 认不出来就当作没有假设：这里只负责提示，不该让调用方失败
+            continue
+    if resolved & {"kg", "t"}:
         return ["kg_as_kgf"]
     return []
 

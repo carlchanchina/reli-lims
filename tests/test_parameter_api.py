@@ -194,6 +194,43 @@ class TestEquipmentSpecsContract(unittest.TestCase):
         # 质量当力算属于约定，必须回传，否则 #37 会把 500 kg 当 500 N 用
         self.assertEqual(spec["assumptions"], ["kg_as_kgf"])
 
+    def test_chinese_mass_unit_keeps_assumption(self):
+        # 「公斤」是最常见的录入写法；只认字面量 kg/t 会让 canonical 按 kgf 换成 N、
+        # assumptions 却是空，下游照样当成无损换算
+        for unit in ("公斤", "千克", "KG", "吨"):
+            self._serve(_FakeAsset([{
+                "parameter_key": "load", "relation": "range",
+                "unit": unit, "min_value": 0, "max_value": 500,
+            }]))
+            spec = parameter_api.equipment_specs("EQ-001")["specs"][0]
+            self.assertEqual(spec["assumptions"], ["kg_as_kgf"], unit)
+
+    def test_force_unit_has_no_assumption(self):
+        self._serve(_FakeAsset([{
+            "parameter_key": "load", "relation": "range",
+            "unit": "牛顿", "min_value": 0, "max_value": 500,
+        }]))
+        self.assertEqual(parameter_api.equipment_specs("EQ-001")["specs"][0]["assumptions"], [])
+
+
+class TestMissingArguments(unittest.TestCase):
+    """whitelisted 方法缺必填参数时，Python TypeError 会变成 500（第 8 轮评审建议）。
+
+    参数给默认 None 并在函数内返回 {ok:false}，才符合本模块「可预期失败不抛 500」的契约。
+    """
+
+    def test_missing_required_arguments_return_ok_false(self):
+        calls = (
+            lambda: parameter_api.normalize_parameter(),
+            lambda: parameter_api.convert_value(),
+            lambda: parameter_api.parse(),
+            lambda: parameter_api.equipment_specs(),
+        )
+        for call in calls:
+            result = call()
+            self.assertFalse(result["ok"])
+            self.assertTrue(result["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

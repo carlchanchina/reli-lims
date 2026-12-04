@@ -26,7 +26,7 @@ def dictionary():
 
 
 @frappe.whitelist()
-def normalize_parameter(text):
+def normalize_parameter(text=None):
     """把『温度』『RH』『2天』里的参数名归一到规范键；认不出返回 matched=false。"""
     key = parameter_dictionary.normalize_key(text)
     result = {
@@ -43,7 +43,7 @@ def normalize_parameter(text):
 
 
 @frappe.whitelist()
-def convert_value(value, from_unit, to_unit, parameter=None):
+def convert_value(value=None, from_unit=None, to_unit=None, parameter=None):
     """确定性单位换算。跨参数换算会被拒绝。"""
     # JSON 里传 list/dict、或同名 form 字段重复时，parameter 不是 str；
     # 直接拿去查字典会抛 TypeError: unhashable type 并变成 500，违反本模块「失败返回 ok:false」的契约。
@@ -74,7 +74,7 @@ def convert_value(value, from_unit, to_unit, parameter=None):
 
 
 @frappe.whitelist()
-def parse(text, parameter=None):
+def parse(text=None, parameter=None):
     """解析『85度』『2天』『-55 °C』这类片段，输出规范键与基准单位值。
 
     `parameter` 可选：m / t / g / gal 这类同形单位在无键时一律拒绝（见 AMBIGUOUS_UNITS），
@@ -92,7 +92,7 @@ def parse(text, parameter=None):
 
 
 @frappe.whitelist()
-def equipment_specs(asset):
+def equipment_specs(asset=None):
     """读一台设备的结构化规格 + 校准有效性 + 指纹（只读，用于匹配与审核留痕）。
 
     每个 spec 同时带两类值：`unit` / `min_value` / `max_value` 是**录入原值**，
