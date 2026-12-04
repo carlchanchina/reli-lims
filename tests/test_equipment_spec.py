@@ -559,3 +559,104 @@ class TestDirtySpecRows(unittest.TestCase):
         covered = equipment_spec.covers(row(), "temperature")[0]
         aggregated = equipment_spec.coverage([row()], ["temperature"])[0]["match_type"]
         self.assertEqual(covered, aggregated)
+
+
+class TestOneSidedRequirementConflicts(unittest.TestCase):
+    """单边需求越过设备另一侧必须 out_of_scope（#38 第四轮评审第 1 条）。
+
+    旧实现只比 req_low<spec_low 与 req_high>spec_high，整段错位时两个比较都不触发，
+    于是「设备 200–250 °C 遇到需求 ≥300 °C」被判 exact。
+    """
+
+    def test_requirement_min_above_spec_max_is_out_of_scope(self):
+        match_type, gaps = equipment_spec.covers(
+            row(min_value=200, max_value=250),
+            {"parameter_key": "temperature", "min": 300, "unit": "°C"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "above_equipment_max")
+        self.assertEqual(gaps[0]["delta"], 50)
+
+    def test_requirement_max_below_spec_min_is_out_of_scope(self):
+        match_type, gaps = equipment_spec.covers(
+            row(min_value=200, max_value=250),
+            {"parameter_key": "temperature", "max": 100, "unit": "°C"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "below_equipment_min")
+
+    def test_requirement_min_above_max_only_spec_is_out_of_scope(self):
+        match_type, gaps = equipment_spec.covers(
+            row(relation="max_only", max_value=85, min_value=None),
+            {"parameter_key": "temperature", "min": 300, "unit": "°C"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "above_equipment_max")
+
+    def test_requirement_max_below_min_only_spec_is_out_of_scope(self):
+        match_type, gaps = equipment_spec.covers(
+            row(parameter_key="load", unit="N", relation="min_only", min_value=500),
+            {"parameter_key": "load", "max": 100, "unit": "N"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "below_equipment_min")
+
+    def test_single_sided_requirement_within_spec_stays_exact(self):
+        # 需求「至少 -70 °C」的语义是「设备要能到达这个水平」，设备上界有限不构成不满足
+        match_type, _ = equipment_spec.covers(
+            row(min_value=-70, max_value=150),
+            {"parameter_key": "temperature", "min": -70, "unit": "°C"})
+        self.assertEqual(match_type, "exact")
+
+
+class TestRequirementInterval(unittest.TestCase):
+    def test_min_greater_than_max_is_invalid(self):
+        match_type, gaps = equipment_spec.covers(
+            row(min_value=0, max_value=500),
+            {"parameter_key": "temperature", "min": 300, "max": 100, "unit": "°C"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "requirement_invalid")
+
+    def test_non_numeric_bound_is_invalid_not_spec_invalid(self):
+        # 脏需求不能记成「设备的问题」（spec_invalid）
+        match_type, gaps = equipment_spec.covers(
+            row(min_value=0, max_value=500),
+            {"parameter_key": "temperature", "min": "低温", "unit": "°C"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "requirement_invalid")
+
+    def test_unhashable_parameter_key_is_invalid(self):
+        match_type, gaps = equipment_spec.covers(
+            row(), {"parameter_key": ["temperature"], "min": 1})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "requirement_invalid")
+
+    def test_axis_on_non_dimension_parameter_is_invalid(self):
+        match_type, gaps = equipment_spec.covers(
+            row(), {"parameter_key": "temperature", "axis": "width", "min": 1, "unit": "°C"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "requirement_invalid")
+
+
+class TestRangeMustBeInterval(unittest.TestCase):
+    def test_empty_row_saved_as_zero_zero_is_rejected(self):
+        # Float 列 NOT NULL DEFAULT 0：整行留空会变成 range 0–0，随后被当成真实零点量程
+        errors = equipment_spec.validate_spec_row(
+            row(relation="range", min_value=0, max_value=0), label="第 1 行")
+        self.assertTrue(any("range 不能是点值" in e for e in errors), errors)
+
+    def test_real_range_still_passes(self):
+        self.assertEqual(equipment_spec.validate_spec_row(
+            row(relation="range", min_value=-70, max_value=150), label="第 1 行"), [])
+
+
+class TestSpecDedupeKey(unittest.TestCase):
+    def test_same_parameter_different_condition_is_allowed(self):
+        rows = [
+            row(min_value=-70, max_value=150, test_condition="空载"),
+            row(min_value=-40, max_value=150, test_condition="满载 500 kg"),
+        ]
+        self.assertEqual(equipment_spec.validate_specs(rows), [])
+
+    def test_same_parameter_same_condition_is_still_rejected(self):
+        rows = [
+            row(min_value=-70, max_value=150, test_condition="空载"),
+            row(min_value=-40, max_value=150, test_condition="空载"),
+        ]
+        self.assertTrue(any("重复" in e for e in equipment_spec.validate_specs(rows)))

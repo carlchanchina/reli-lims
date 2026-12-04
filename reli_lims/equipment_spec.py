@@ -92,6 +92,11 @@ def validate_spec_row(row, label=None):
             errors.append(f"{label}：relation=range 必须同时填下限与上限。")
         elif low > high:
             errors.append(f"{label}：下限 {low} 大于上限 {high}。")
+        elif low == high:
+            # Float 列 NOT NULL DEFAULT 0：整行空着保存会变成 range 0–0，随后被当成「真实零点量程」，
+            # 0 值需求还能判 exact。点值请用 single_value，range 必须是真区间。
+            errors.append(f"{label}：下限与上限都是 {low}，range 不能是点值（点值请用 single_value；"
+                          "整行留空也会落库成 0–0）。")
     elif relation == "max_only":
         if high is None:
             errors.append(f"{label}：relation=max_only 必须填上限。")
@@ -132,13 +137,18 @@ def validate_specs(rows):
         errors.extend(validate_spec_row(row, label=f"设备规格第 {index} 行"))
         key = _row_get(row, "parameter_key")
         axis = _row_get(row, "axis") or ""
+        # test_condition 进唯一键：同一量程在空载与满载下是两条能力，fingerprint() 也按条件区分，
+        # 只用 (参数, 轴) 去重会让用户没法保存第二种条件下的规格。
+        # source 不进键：同一能力在说明书与铭牌上都写了，应当合并成一行而不是存两行。
+        condition = str(_row_get(row, "test_condition") or "").strip()
         if key:
-            pair = (key, axis)
+            pair = (key, axis, condition)
             if pair in seen:
                 first = seen[pair]
                 errors.append(
-                    f"设备规格第 {index} 行：参数 {key}{('/' + axis) if axis else ''} "
-                    f"与第 {first} 行重复，同一维度只允许一条规格。"
+                    f"设备规格第 {index} 行：参数 {key}{('/' + axis) if axis else ''}"
+                    f"{('（' + condition + '）') if condition else ''} "
+                    f"与第 {first} 行重复，同一维度同一条件下只允许一条规格。"
                 )
             else:
                 seen[pair] = index
@@ -201,6 +211,9 @@ def requirement_error(requirement):
     if not isinstance(requirement, dict):
         return {"reason": "requirement_invalid", "detail": "requirement 必须是对象"}
     key = requirement.get("parameter_key")
+    # 先判类型：list/dict 作键会抛 TypeError: unhashable type，从「脏需求」变成 500
+    if not isinstance(key, str):
+        return {"reason": "requirement_invalid", "detail": f"parameter_key 必须是字符串，实际 {type(key).__name__}"}
     if key not in dictionary.PARAMETERS:
         return {"reason": "unknown_parameter", "parameter_key": key}
     req_unit = requirement.get("unit")
@@ -209,12 +222,36 @@ def requirement_error(requirement):
             dictionary.resolve_unit(req_unit, key)
         except ValueError as exc:
             return {"reason": "unknown_unit", "detail": str(exc)}
+    axis = requirement.get("axis")
+    if axis not in (None, ""):
+        if key != "dimension":
+            # 非尺寸参数上的轴会被静默忽略，等于让脏需求「碰巧」过审
+            return {"reason": "requirement_invalid",
+                    "detail": f"只有 dimension 允许指定 axis，{key} 的 axis 必须留空"}
+        if axis not in dictionary.DIMENSION_AXES:
+            return {"reason": "requirement_invalid", "detail": f"axis {axis!r} 非法"}
     if (
         requirement.get("value") in (None, "")
         and requirement.get("min") in (None, "")
         and requirement.get("max") in (None, "")
     ):
         return {"reason": "requirement_empty", "parameter_key": key}
+
+    # 取值必须是数值、区间必须有顺序：空区间（min > max）不可能被满足，
+    # 但两个边界分别比对时都可能「不触发」，于是反过来判成 exact。
+    numbers = {}
+    for field in ("value", "min", "max"):
+        raw = requirement.get(field)
+        if raw in (None, ""):
+            continue
+        try:
+            numbers[field] = float(raw)
+        except (TypeError, ValueError):
+            return {"reason": "requirement_invalid",
+                    "detail": f"{field}={raw!r} 不是有效数值"}
+    if "min" in numbers and "max" in numbers and numbers["min"] > numbers["max"]:
+        return {"reason": "requirement_invalid",
+                "detail": f"min {numbers['min']} 大于 max {numbers['max']}（空区间）"}
     return None
 
 
@@ -303,8 +340,21 @@ def covers(row, requirement, target_unit=None):
     if req_low is None and req_high is None:
         return "out_of_scope", [{"reason": "requirement_empty", "parameter_key": key}]
 
-    # 「未知的一侧」不等于「不满足」：只有真的算得出数值缺口才是越界，
-    # 缺声明的那一侧只降级成 probable（与单点需求分支的语义保持一致）。
+    # 冲突要先查「需求的一侧越过设备的另一侧」：只比 req_low<spec_low / req_high>spec_high
+    # 会漏掉整段错位的情况——设备 200–250 遇到需求 min=300，两个比较都不触发，反而判 exact。
+    if req_low is not None and spec_high is not None and req_low > spec_high:
+        gaps.append({"reason": "above_equipment_max", "required": req_low, "equipment": spec_high,
+                     "delta": round(req_low - spec_high, 6), "unit": target_unit})
+    if req_high is not None and spec_low is not None and req_high < spec_low:
+        gaps.append({"reason": "below_equipment_min", "required": req_high, "equipment": spec_low,
+                     "delta": round(spec_low - req_high, 6), "unit": target_unit})
+    if gaps:
+        return "out_of_scope", gaps
+
+    # 「未知的一侧」不等于「不满足」：只有真的算得出数值缺口才是越界，缺声明的那一侧降级 probable。
+    # 需求只给 min 时，语义是「设备至少要能到达这个水平」，不是「需求区间下无界」——
+    # 设备上界有限不构成不满足，所以不因为 spec_high 有限而降级（否则「-70 °C 低温」这种
+    # 最常见的单边要求会永远进不了 exact）。
     unknown = []
     if req_low is not None:
         if spec_low is None:

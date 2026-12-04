@@ -203,8 +203,14 @@ def normalize_key(text):
 # t = 吨（load，单位）与温度参数别名 t 同形，光凭 "5t" 判断不了是 5 吨还是温度 5，
 #     所以要求显式给 parameter_key，宁可报错也不猜（猜错会把载荷当成温度写进规格表）。
 AMBIGUOUS_UNITS = {
-    "m": "米（dimension）/ 分钟（duration）",
+    # m 在原文里既可能是米（dimension）也可能是分钟的随手缩写；本字典 duration 只收 min/s/h/d，
+    # 所以不能「顺手」把 m 当米——时长写成 5 米比报错更难查。
+    "m": "米（dimension）/ 分钟的随手缩写（本字典 duration 只收 min）",
     "t": "吨（load，单位）与温度参数别名 t 同形",
+    # g 既可能是加速度 g（9.80665 m/s²）也可能是质量克；gal 既可能是 Gal 也可能是加仑。
+    # 两者在本字典里只有加速度含义，无键时一律拒绝，宁可报错也不猜（猜错是千倍量级）。
+    "g": "加速度 g（acceleration）/ 质量克（本字典不支持克）",
+    "gal": "重力加速度 Gal（acceleration）/ 加仑（本字典不支持加仑）",
 }
 
 
@@ -259,6 +265,17 @@ def to_canonical(value, unit, key):
     return convert(value, unit, canonical, key)
 
 
+def conversion_assumptions(key, *units):
+    """换算里隐含的假设，必须回给调用方。
+
+    只有「质量当力算」一种：原文「箱体负载 500 kg」通常指质量，按 kgf 换成 N 是
+    设备载荷语境的约定。不告知，调用方会当成无损换算。
+    """
+    if key == "load" and any(unit in ("kg", "t") for unit in units):
+        return ["kg_as_kgf"]
+    return []
+
+
 def parse_quantity(text, key=None):
     """解析 '85度' / '2天' / '-55 °C' / '5℃/min' 这类片段。
 
@@ -277,11 +294,7 @@ def parse_quantity(text, key=None):
     except ValueError:
         return None
     value = _as_number(raw_value)
-    assumptions = []
-    if key == "load" and unit in ("kg", "t"):
-        # 「箱体负载 500 kg」在原文里通常指质量，这里按 kgf 换成 N 是设备载荷语境的约定，
-        # 必须显式告知调用方，避免把质量当力算还以为是无损换算。
-        assumptions.append("kg_as_kgf")
+    assumptions = conversion_assumptions(key, unit)
     return {
         "key": key,
         "unit": unit,

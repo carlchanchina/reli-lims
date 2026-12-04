@@ -95,10 +95,6 @@ class TestNormalize(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestReferenceWriteLock(unittest.TestCase):
     """attach / detach 都必须取行锁：否则并发回调会 lost update（#38 评审第 3 条）。"""
 
@@ -224,3 +220,7 @@ class TestCreatePathGate(unittest.TestCase):
 
         sys.modules["frappe"].flags[reference.WRITE_FLAG] = True
         reference.validate_reference(self.doc)  # attach_reference 内部走这条路
+
+
+if __name__ == "__main__":
+    unittest.main()

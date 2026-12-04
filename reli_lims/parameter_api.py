@@ -47,23 +47,41 @@ def convert_value(value, from_unit, to_unit, parameter=None):
         return {"ok": False, "message": f"parameter 必须是字符串或空，实际 {type(parameter).__name__}"}
     try:
         result = parameter_dictionary.convert(value, from_unit, to_unit, parameter or None)
+        # 规范单位也在 try 里解析：convert() 成功后用 None 重新解析，遇到 m / t 这类
+        # 歧义单位会抛未捕获的 ValueError（换算成功了却变成 500）。
+        # 先按 from_unit 定出参数键，再用该键解析两端，保证与 convert() 内的判定一致。
+        _, resolved_key = parameter_dictionary.resolve_unit(from_unit, parameter or None)
+        resolved_from_unit = parameter_dictionary.resolve_unit(from_unit, resolved_key)[0]
+        resolved_to_unit = parameter_dictionary.resolve_unit(to_unit, resolved_key)[0]
+        canonical_from, canonical_to = resolved_from_unit, resolved_to_unit
     except (ValueError, TypeError) as exc:
         return {"ok": False, "message": str(exc)}
     return {
         "ok": True,
         "value": result,
-        "from_unit": parameter_dictionary.resolve_unit(from_unit, parameter or None)[0],
-        "to_unit": parameter_dictionary.resolve_unit(to_unit, parameter or None)[0],
+        "from_unit": canonical_from,
+        "to_unit": canonical_to,
+        "parameter": resolved_key,
+        # 「500 kg 按 kgf 换成 N」这类隐含假设必须回给调用方，否则会被当成无损换算
+        "assumptions": parameter_dictionary.conversion_assumptions(
+            resolved_key, resolved_from_unit, resolved_to_unit),
         "dictionary_version": parameter_dictionary.DICTIONARY_VERSION,
     }
 
 
 @frappe.whitelist()
-def parse(text):
-    """解析『85度』『2天』『-55 °C』这类片段，输出规范键与基准单位值。"""
-    parsed = parameter_dictionary.parse_quantity(text)
+def parse(text, parameter=None):
+    """解析『85度』『2天』『-55 °C』这类片段，输出规范键与基准单位值。
+
+    `parameter` 可选：m / t / g / gal 这类同形单位在无键时一律拒绝（见 AMBIGUOUS_UNITS），
+    调用方知道语境时传进来即可消歧，否则这类片段永远解析不出来。
+    """
+    if parameter not in (None, "") and not isinstance(parameter, str):
+        return {"ok": False, "message": f"parameter 必须是字符串或空，实际 {type(parameter).__name__}"}
+    parsed = parameter_dictionary.parse_quantity(text, parameter or None)
     if not parsed:
-        return {"ok": False, "message": f"无法解析为参数+数值+单位：{text!r}"}
+        hint = "（该单位在无参数键时有歧义，请同时传 parameter）" if parameter in (None, "") else ""
+        return {"ok": False, "message": f"无法解析为参数+数值+单位：{text!r}{hint}"}
     return dict(parsed, ok=True)
 
 
