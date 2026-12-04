@@ -18,7 +18,8 @@
 import re
 
 # 契约是 approved_payload_hash = sha256，只收 64 位；32 位（MD5）会让“摘要不变”的承诺失效。
-HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+# 校验大小写不敏感（部分工具输出大写），normalize() 统一小写入库。
+HASH_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 REFERENCE_FIELDS = ("interpretation_document", "interpretation_version", "interpretation_hash")
 # 只有受控写入入口能改指针；Desk 手改会被 validate 拦下。
 WRITE_FLAG = "reli_interpretation_reference_write"
@@ -40,7 +41,7 @@ def reference_errors(values):
 
     errors = []
     if not HASH_RE.match(digest.lower()):
-        errors.append("解读内容摘要必须是 64 位小写十六进制 sha256。")
+        errors.append("解读内容摘要必须是 64 位十六进制 sha256（大小写不敏感，入库统一小写）。")
     if any(ch.isspace() for ch in document + version + digest):
         errors.append("标准解读引用字段不允许包含空白字符。")
     return errors
@@ -66,8 +67,18 @@ def validate_reference(doc):
 
     import frappe
 
+    if frappe.flags.get(WRITE_FLAG):
+        return
     previous = doc.get_doc_before_save() if hasattr(doc, "get_doc_before_save") else None
-    if not previous or frappe.flags.get(WRITE_FLAG):
+    if previous is None:
+        # 新建文档没有「旧值」可比，所以单独拦一道：create 时自带指针同样是绕过 attach_reference，
+        # 有 create 权限的人可以 frappe.client.insert 一份伪造的 version + 64 位 hash。
+        dirty = [name for name in REFERENCE_FIELDS if doc.get(name)]
+        if dirty:
+            frappe.throw(
+                "新建 Test Standard 时不能自带标准解读引用，必须先建标准再由文档系统回写："
+                + "、".join(dirty)
+            )
         return
     changed = [
         name for name in REFERENCE_FIELDS
@@ -104,13 +115,17 @@ def attach_reference(standard, document_id, approved_version_name, approved_payl
         return values
     for name in REFERENCE_FIELDS:
         doc.set(name, values[name])
+    # 先留痕再保存：同一事务里 Comment 先入队，避免「指针已改但 Comment 写失败」的裸变更。
+    doc.add_comment(
+        "Info",
+        f'标准解读版本引用更新：{values["interpretation_version"]} / '
+        f'{values["interpretation_hash"][:12]}',
+    )
     frappe.flags[WRITE_FLAG] = True
     try:
         doc.save()
     finally:
         frappe.flags.pop(WRITE_FLAG, None)
-    doc.add_comment("Info", f'标准解读版本引用更新：{values["interpretation_version"]} / '
-                           f'{values["interpretation_hash"][:12]}')
     return values
 
 

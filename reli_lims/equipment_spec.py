@@ -95,9 +95,14 @@ def validate_spec_row(row, label=None):
     elif relation == "max_only":
         if high is None:
             errors.append(f"{label}：relation=max_only 必须填上限。")
+        if low is not None:
+            # 这一侧落库后必然是 0，无法区分「没填」与「填了 0」，所以入库前就要求留空。
+            errors.append(f"{label}：relation=max_only 不要填下限（该列落库后恒为 0，会被误读）。")
     elif relation == "min_only":
         if low is None:
             errors.append(f"{label}：relation=min_only 必须填下限。")
+        if high is not None:
+            errors.append(f"{label}：relation=min_only 不要填上限（该列落库后恒为 0，会被误读）。")
     elif relation == "nominal_tolerance":
         if nominal is None or tolerance is None:
             errors.append(f"{label}：relation=nominal_tolerance 必须填标称值与容差。")
@@ -160,7 +165,15 @@ def bounds(row, target_unit=None):
     nominal = _number_or_none(_row_get(row, "nominal_value"))
     tolerance = _number_or_none(_row_get(row, "tolerance"))
 
-    if relation == "nominal_tolerance" and nominal is not None and tolerance is not None:
+    # 严格按 relation 取边界：max_only 只有上限、min_only 只有下限。
+    # 不能回读另一侧——Frappe 的 Float 列是 NOT NULL DEFAULT 0，空白边界落库后一律变 0.0，
+    # 回读会把「未填」当成真实的 0：max_only 5 变成 range 0~5，负值需求全被误拒；
+    # min_only 500 变成 range 500~0，正数需求全被误拒。
+    if relation == "max_only":
+        low = None
+    elif relation == "min_only":
+        high = None
+    elif relation == "nominal_tolerance" and nominal is not None and tolerance is not None:
         low, high = nominal - tolerance, nominal + tolerance
     elif relation == "single_value":
         if nominal is None:
@@ -195,6 +208,16 @@ def covers(row, requirement, target_unit=None):
             "requirement_parameter": requirement_key,
         }]
 
+    spec_axis = _row_get(row, "axis")
+    req_axis = requirement.get("axis")
+    if key == "dimension" and spec_axis and req_axis and spec_axis != req_axis:
+        # 宽/高/深是三个不同维度，数值碰巧包含也不代表能做这个方向
+        return "out_of_scope", [{
+            "reason": "axis_mismatch",
+            "equipment_axis": spec_axis,
+            "requirement_axis": req_axis,
+        }]
+
     unit = dictionary.resolve_unit(_row_get(row, "unit"), key)[0]
     target_unit = target_unit or dictionary.PARAMETERS[key]["canonical_unit"]
     spec_low, spec_high, _ = bounds(row, target_unit)
@@ -210,14 +233,25 @@ def covers(row, requirement, target_unit=None):
     if has_value:
         value = dictionary.convert(requirement["value"], req_unit, target_unit, key)
         if spec_low is None and spec_high is None:
-            gaps.append({"reason": "spec_bounds_unknown", "required": value, "unit": target_unit})
+            return "probable", [{"reason": "spec_bounds_unknown", "required": value, "unit": target_unit}]
         if spec_low is not None and value < spec_low:
             gaps.append({"required": value, "equipment": spec_low,
                          "delta": round(spec_low - value, 6), "unit": target_unit})
         if spec_high is not None and value > spec_high:
             gaps.append({"required": value, "equipment": spec_high,
                          "delta": round(value - spec_high, 6), "unit": target_unit})
-        return ("out_of_scope", gaps) if gaps else ("exact", [])
+        if gaps:
+            return "out_of_scope", gaps
+        # 单点要求需要两侧都能确认；一侧没声明（max_only / min_only）就只是 probable，
+        # 不能因为「数值落在已声明的那一侧里」就判满足。
+        unknown = []
+        if spec_low is None:
+            unknown.append({"reason": "spec_low_unknown", "required": value, "unit": target_unit})
+        if spec_high is None:
+            unknown.append({"reason": "spec_high_unknown", "required": value, "unit": target_unit})
+        if unknown:
+            return "probable", unknown
+        return "exact", []
 
     req_low = None if requirement.get("min") in (None, "") else dictionary.convert(
         requirement["min"], req_unit, target_unit, key)
@@ -258,11 +292,18 @@ def coverage(rows, requirements):
     多个候选都不满足时，返回缺口最小的那台（差 5 °C 不该被差 120 °C 的设备顶掉答案）。
     注意：本函数只比数值区间，**不校验 test_condition**（空载/负载、环境温度等适用条件），
     适用条件必须由人工复核；结果里带出所选设备的 test_condition 供审核参考。
+    也**不做校准否决**（calibration_status 是另一条准入条件，由 #37 聚合时按
+    「unknown / expired / null 一律不进入 exact」强制）；本函数只回答「量程够不够」。
     """
     results = []
     for requirement in requirements or []:
         key = requirement.get("parameter_key")
-        candidates = [row for row in (rows or []) if _row_get(row, "parameter_key") == key]
+        req_axis = requirement.get("axis")
+        candidates = [
+            row for row in (rows or [])
+            if _row_get(row, "parameter_key") == key
+            and not (key == "dimension" and req_axis and _row_get(row, "axis") != req_axis)
+        ]
         if not candidates:
             results.append({
                 "requirement": requirement,
@@ -289,7 +330,11 @@ def coverage(rows, requirements):
             "requirement": requirement,
             "match_type": best[0],
             "gaps": best[1],
-            "equipment_ref": _row_get(best_row, "equipment_ref") or _row_get(best_row, "name"),
+            # 优先行上显式带的设备号；Frappe 子表行的 name 是行 ID（随机 hash），
+            # 设备号在 parent 上，最后才退化到 name，避免把行 ID 当设备号回出去。
+            "equipment_ref": (_row_get(best_row, "equipment_ref")
+                              or _row_get(best_row, "parent")
+                              or _row_get(best_row, "name")),
             "test_condition": _row_get(best_row, "test_condition"),
         })
     return results
@@ -305,7 +350,8 @@ def calibration_status(valid_until, on_date=None):
         check_date = _parse_date(check_date)
     if isinstance(valid_until, str):
         valid_until = _parse_date(valid_until)
-    if not valid_until:
+    if not valid_until or not check_date:
+        # 基准日或有效期解析不出来就是 unknown，不能让调用方吃 TypeError
         return "unknown"
     remaining = (valid_until - check_date).days
     if remaining < 0:

@@ -179,8 +179,11 @@ class TestCovers(unittest.TestCase):
     def test_max_only_spec(self):
         spec = row(parameter_key="ramp_rate", relation="max_only", min_value=None,
                    max_value=5, unit="°C/min")
-        self.assertEqual(equipment_spec.covers(
-            spec, {"parameter_key": "ramp_rate", "value": 3, "unit": "°C/min"})[0], "exact")
+        # 只声明了上限：数值在已声明一侧内也只能 probable（下限没声明，不能判满足）
+        match_type, gaps = equipment_spec.covers(
+            spec, {"parameter_key": "ramp_rate", "value": 3, "unit": "°C/min"})
+        self.assertEqual(match_type, "probable")
+        self.assertEqual(gaps[0]["reason"], "spec_low_unknown")
         match_type, gaps = equipment_spec.covers(
             spec, {"parameter_key": "ramp_rate", "value": 8, "unit": "°C/min"})
         self.assertEqual(match_type, "out_of_scope")
@@ -215,6 +218,84 @@ class TestCoverage(unittest.TestCase):
         self.assertEqual(results[0]["match_type"], "exact")
 
 
+class TestOneSidedBounds(unittest.TestCase):
+    """Frappe Float 列是 NOT NULL DEFAULT 0：空白边界落库后是 0.0，
+
+    所以 bounds() 必须按 relation 决定有效边界，不能回读另一侧。
+    """
+
+    def test_min_only_ignores_stored_zero_max(self):
+        # 设备载荷「>= 500 N」，max 列落库后为 0
+        row_ = row(parameter_key="load", unit="N", relation="min_only", min_value=500, max_value=0)
+        self.assertEqual(equipment_spec.bounds(row_), (500.0, None, "N"))
+        # 同为单边的需求（>= 500 N）可以判满足，不会被落库的 0 误拒
+        self.assertEqual(
+            equipment_spec.covers(row_, {"parameter_key": "load", "min": 500, "unit": "N"})[0],
+            "exact")
+        # 单点需求需要两侧确认：上限没声明只能 probable
+        self.assertEqual(
+            equipment_spec.covers(row_, {"parameter_key": "load", "value": 600, "unit": "N"})[0],
+            "probable")
+
+    def test_max_only_ignores_stored_zero_min(self):
+        # 设备「最高 85 °C」，min 列落库后为 0；-10 °C 的需求应判越界而不是判满足
+        row_ = row(relation="max_only", min_value=0, max_value=85)
+        self.assertEqual(equipment_spec.bounds(row_), (None, 85.0, "°C"))
+        # 不能因为落库的 0 就把 -10 °C 判成满足，也不该判越界：下限压根没声明 → probable
+        match_type, gaps = equipment_spec.covers(
+            row_, {"parameter_key": "temperature", "value": -10, "unit": "°C"})
+        self.assertEqual(match_type, "probable")
+        self.assertEqual(gaps[0]["reason"], "spec_low_unknown")
+
+    def test_max_only_fingerprint_differs_from_range_with_zero(self):
+        self.assertNotEqual(
+            equipment_spec.fingerprint([row(relation="max_only", min_value=0, max_value=5)]),
+            equipment_spec.fingerprint([row(min_value=0, max_value=5)]),
+        )
+
+    def test_irrelevant_side_must_be_left_blank(self):
+        self.assertTrue(any("不要填下限" in e for e in equipment_spec.validate_spec_row(
+            row(relation="max_only", min_value=0, max_value=85))))
+        self.assertTrue(any("不要填上限" in e for e in equipment_spec.validate_spec_row(
+            row(parameter_key="load", unit="N", relation="min_only", min_value=500, max_value=0))))
+
+
+class TestDimensionAxis(unittest.TestCase):
+    """宽/高/深是不同维度：数值碰巧包含也不代表做得了这个方向。"""
+
+    def dimension_row(self, axis, nominal=600):
+        return row(parameter_key="dimension", unit="mm", relation="nominal_tolerance",
+                   min_value=None, max_value=None, nominal_value=nominal, tolerance=5, axis=axis)
+
+    def test_axis_mismatch_is_out_of_scope(self):
+        match_type, gaps = equipment_spec.covers(
+            self.dimension_row("height"), {"parameter_key": "dimension", "axis": "width",
+                                           "value": 600, "unit": "mm"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "axis_mismatch")
+
+    def test_axis_match_is_exact(self):
+        match_type, _ = equipment_spec.covers(
+            self.dimension_row("width"), {"parameter_key": "dimension", "axis": "width",
+                                          "value": 600, "unit": "mm"})
+        self.assertEqual(match_type, "exact")
+
+    def test_coverage_filters_candidates_by_axis(self):
+        rows = [self.dimension_row("height", nominal=600), self.dimension_row("width", nominal=600)]
+        results = equipment_spec.coverage(
+            rows, [{"parameter_key": "dimension", "axis": "width", "value": 600, "unit": "mm"}])
+        self.assertEqual(results[0]["match_type"], "exact")
+
+
+class TestEquipmentRef(unittest.TestCase):
+    def test_parent_is_used_when_name_is_row_id(self):
+        # 真实子表行：name 是随机行 ID，设备号在 parent 上
+        row_ = doc_row(name="a1b2c3d4", parent="EQ-0007")
+        results = equipment_spec.coverage(
+            [row_], [{"parameter_key": "temperature", "value": 25, "unit": "°C"}])
+        self.assertEqual(results[0]["equipment_ref"], "EQ-0007")
+
+
 class TestCoverageSelection(unittest.TestCase):
     def test_smallest_gap_candidate_is_reported(self):
         rows = [
@@ -240,6 +321,10 @@ class TestCoverageSelection(unittest.TestCase):
 
 
 class TestCalibrationStatus(unittest.TestCase):
+    def test_invalid_reference_date_returns_unknown(self):
+        # 之前 on_date 解析失败会让 check_date=None 在减法处抛 TypeError
+        self.assertEqual(equipment_spec.calibration_status("2027-01-01", "not-a-date"), "unknown")
+
     def test_boundaries(self):
         today = date(2026, 12, 4)
         self.assertEqual(equipment_spec.calibration_status(today + timedelta(days=90), today), "valid")

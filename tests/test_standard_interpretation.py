@@ -39,6 +39,17 @@ class TestReferenceErrors(unittest.TestCase):
         })
         self.assertTrue(any("sha256" in e for e in errors))
 
+    def test_uppercase_hash_is_accepted_and_normalized(self):
+        # 部分工具输出大写 sha256：校验应接受，但入库必须统一小写
+        digest = "A" * 64
+        values = reference.normalize({
+            "interpretation_document": "WD-IN-2026-0361",
+            "interpretation_version": "AV-STD-0361-v2",
+            "interpretation_hash": digest,
+        })
+        self.assertEqual(values["interpretation_hash"], "a" * 64)
+        self.assertEqual(reference.reference_errors(values), [])
+
     def test_short_hash_is_rejected(self):
         # 32 位是 MD5，契约写的是 sha256，不能放行
         errors = reference.reference_errors({
