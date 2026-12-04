@@ -25,6 +25,55 @@ def row(**values):
     return base
 
 
+class DocumentRow:
+    """模拟 Frappe 子表行：只支持属性访问，getattr 取不到时给 None（不是 KeyError）。
+
+    生产走的是这条路径；之前所有用例都用 dict，`or default` 把 0 当空的分支完全没被覆盖。
+    """
+
+    def __init__(self, **values):
+        self._values = dict(values)
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return self._values.get(name)
+
+
+def doc_row(**values):
+    return DocumentRow(**row(**values))
+
+
+class TestDocumentRowInputs(unittest.TestCase):
+    """0 值必须原样保留：0 °C 下限、0 容差都是合法输入。"""
+
+    def test_zero_lower_bound_is_kept(self):
+        self.assertEqual(equipment_spec.validate_spec_row(doc_row(min_value=0, max_value=100)), [])
+        self.assertEqual(equipment_spec.bounds(doc_row(min_value=0, max_value=100)),
+                         (0.0, 100.0, "°C"))
+
+    def test_zero_tolerance_is_kept(self):
+        self.assertEqual(equipment_spec.validate_spec_row(
+            doc_row(relation="nominal_tolerance", nominal_value=25, tolerance=0)), [])
+
+    def test_zero_lower_bound_does_not_match_below_range(self):
+        # 0 °C 下限的箱体不能判成满足 -70 °C
+        match_type, gaps = equipment_spec.covers(
+            doc_row(min_value=0, max_value=100), {"parameter_key": "temperature", "value": -70, "unit": "°C"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["delta"], 70.0)
+
+    def test_zero_lower_bound_fingerprint_matches_kelvin(self):
+        self.assertEqual(
+            equipment_spec.fingerprint([doc_row(min_value=0, max_value=100)]),
+            equipment_spec.fingerprint([doc_row(unit="K", min_value=273.15, max_value=373.15)]),
+        )
+
+    def test_dict_and_document_rows_agree(self):
+        self.assertEqual(equipment_spec.bounds(row(min_value=0, max_value=100)),
+                         equipment_spec.bounds(doc_row(min_value=0, max_value=100)))
+
+
 class TestValidateSpecRow(unittest.TestCase):
     def test_valid_range_row(self):
         self.assertEqual(equipment_spec.validate_spec_row(row()), [])
@@ -36,6 +85,24 @@ class TestValidateSpecRow(unittest.TestCase):
     def test_min_greater_than_max_rejected(self):
         errors = equipment_spec.validate_spec_row(row(min_value=180, max_value=-40))
         self.assertTrue(any("大于上限" in e for e in errors))
+
+    def test_single_value_requires_nominal_not_lower_bound(self):
+        # 只填下限历史上能过校验但 bounds 只认标称值，会退化成 min_only 并静默判 exact
+        errors = equipment_spec.validate_spec_row(row(relation="single_value", nominal_value=None, min_value=5))
+        self.assertTrue(any("必须填标称值" in e for e in errors))
+        self.assertEqual(equipment_spec.validate_spec_row(
+            row(relation="single_value", min_value=None, max_value=None, nominal_value=5)), [])
+
+    def test_single_value_without_nominal_raises_instead_of_degrading(self):
+        with self.assertRaises(ValueError):
+            equipment_spec.bounds(row(relation="single_value", nominal_value=None, min_value=5))
+
+    def test_invalid_row_is_not_reported_as_exact(self):
+        results = equipment_spec.coverage(
+            [row(relation="single_value", nominal_value=None, min_value=5, parameter_key="dimension", unit="mm")],
+            [{"parameter_key": "dimension", "value": 500, "unit": "mm"}])
+        self.assertEqual(results[0]["match_type"], "out_of_scope")
+        self.assertEqual(results[0]["gaps"][0]["reason"], "spec_invalid")
 
     def test_unknown_parameter_rejected(self):
         errors = equipment_spec.validate_spec_row(row(parameter_key="hardness"))

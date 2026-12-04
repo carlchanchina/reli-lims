@@ -33,10 +33,13 @@ MATCH_TYPES = ("exact", "probable", "out_of_scope")
 
 
 def _row_get(row, field, default=None):
-    """同时支持 dict 与 Frappe child row 两种取值方式。"""
-    if isinstance(row, dict):
-        return row.get(field, default)
-    return getattr(row, field, default) or default
+    """同时支持 dict 与 Frappe child row 两种取值方式。
+
+    不能用 `getattr(...) or default`：0 / 0.0 是合法量程下限（0–100 °C、0–2000 Hz
+    这类最常见），被当成“未填”会让保存被误拒、匹配反向放宽。只把 None 与空串当缺省。
+    """
+    value = row.get(field, default) if isinstance(row, dict) else getattr(row, field, default)
+    return default if value is None or value == "" else value
 
 
 def _number_or_none(value):
@@ -100,8 +103,10 @@ def validate_spec_row(row, label=None):
             errors.append(f"{label}：relation=nominal_tolerance 必须填标称值与容差。")
         elif tolerance < 0:
             errors.append(f"{label}：容差不能为负。")
-    elif relation == "single_value" and nominal is None and low is None:
-        errors.append(f"{label}：relation=single_value 必须填标称值。")
+    elif relation == "single_value" and nominal is None:
+        # 曾经允许拿 min_value 兜底，但 bounds() 只认 nominal_value，
+        # 这类行会退化成 min_only 并静默判 exact（500 mm 要求也当满足），故只认标称值。
+        errors.append(f"{label}：relation=single_value 必须填标称值（不接受只填下限）。")
 
     axis = _row_get(row, "axis")
     if key == "dimension" and axis and axis not in dictionary.DIMENSION_AXES:
@@ -157,7 +162,9 @@ def bounds(row, target_unit=None):
 
     if relation == "nominal_tolerance" and nominal is not None and tolerance is not None:
         low, high = nominal - tolerance, nominal + tolerance
-    elif relation == "single_value" and nominal is not None:
+    elif relation == "single_value":
+        if nominal is None:
+            raise ValueError("relation=single_value 必须填标称值，不能用下限代替")
         low = high = nominal
 
     return (
@@ -267,7 +274,11 @@ def coverage(rows, requirements):
             continue
         best, best_score, best_row = None, None, None
         for row in candidates:
-            match_type, gaps = covers(row, requirement)
+            try:
+                match_type, gaps = covers(row, requirement)
+            except ValueError as exc:
+                # 历史/导入脏行（如 single_value 缺标称值、单位不属于该参数）不得参与匹配
+                match_type, gaps = "out_of_scope", [{"reason": "spec_invalid", "detail": str(exc)}]
             if match_type == "exact":
                 best, best_row = (match_type, gaps), row
                 break
