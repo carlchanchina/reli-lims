@@ -94,8 +94,17 @@ def validate_reference(doc):
 def attach_reference(standard, document_id, approved_version_name, approved_payload_hash):
     """唯一写入入口：把文档系统的已审核版本指针挂到 Test Standard。
 
-    只跑在服务端（Bridge / 文档系统回调）。调用方需具备 Test Standard 写权限；
-    指针变化写 Comment 便于追溯，不复制任何正文内容。
+    只跑在服务端（Bridge / 文档系统回调，进程内调用；不是 whitelisted 方法，
+    外部 HTTP 直接调不到）。调用方需具备 Test Standard 写权限；指针变化写 Comment
+    便于追溯，不复制任何正文内容。
+
+    两个已知待办（本 PR 未做，需与文档系统一起定）：
+    1. **Document Relation**：`docs/ai-document-system/04-storage-boundaries.md` §4 要求
+       writeback 生成 Document Relation，这里只写 Comment。若 Bridge 侧也没有补，这条
+       指针写回就不入审计链——落 PR #35/file cabinet 时统一补，不要各自实现一套。
+    2. **权限粒度**：`check_permission("write")` 要求整张 Test Standard 的写权限
+       （默认只有 Lab Manager 有），所谓「受限服务账号」实际能改标准正文。要真正受限，
+       得把三个指针字段设 permlevel 1 并单独授权 Bridge 角色，属 DocType 权限设计改动。
     """
     import frappe
 
