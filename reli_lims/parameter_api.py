@@ -29,13 +29,17 @@ def dictionary():
 def normalize_parameter(text):
     """把『温度』『RH』『2天』里的参数名归一到规范键；认不出返回 matched=false。"""
     key = parameter_dictionary.normalize_key(text)
-    return {
+    result = {
         "ok": key is not None,
         "matched": key is not None,
         "key": key,
         "label_zh": parameter_dictionary.PARAMETERS[key]["label_zh"] if key else None,
         "dictionary_version": parameter_dictionary.DICTIONARY_VERSION,
     }
+    if key is None:
+        # 与模块内其余只读 API 对齐：失败也带 message，调用方不必猜 ok:false 的原因。
+        result["message"] = f"无法识别的参数名：{text!r}"
+    return result
 
 
 @frappe.whitelist()

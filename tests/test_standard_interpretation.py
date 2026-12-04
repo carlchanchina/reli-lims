@@ -222,5 +222,71 @@ class TestCreatePathGate(unittest.TestCase):
         reference.validate_reference(self.doc)  # attach_reference 内部走这条路
 
 
+class TestUpdatePathGate(unittest.TestCase):
+    """更新路径：已有指针被手改同样绕过 attach/detach，必须被拦（#38 第 5 轮评审建议）。
+
+    这是审计门禁的关键一半——只测 create 路径的话，后续改动可能悄悄把
+    get_doc_before_save() 的比较分支放开而没人发现。
+    """
+
+    def setUp(self):
+        import sys
+        import types
+
+        baseline = {
+            "interpretation_document": "WD-IN-2026-0361",
+            "interpretation_version": "AV-STD-0361-v3",
+            "interpretation_hash": "b" * 64,
+        }
+
+        class Values:
+            def __init__(self, values):
+                self.values = values
+
+            def get(self, name):
+                return self.values.get(name)
+
+        previous = Values(dict(baseline))
+
+        class FakeDoc(Values):
+            def get_doc_before_save(self):
+                return previous
+
+        self.doc = FakeDoc(dict(baseline))
+
+        fake = types.ModuleType("frappe")
+        fake.flags = {}
+        fake.throw = lambda message: (_ for _ in ()).throw(RuntimeError(message))
+        self._previous = sys.modules.get("frappe")
+        sys.modules["frappe"] = fake
+
+    def tearDown(self):
+        import sys
+
+        if self._previous is None:
+            sys.modules.pop("frappe", None)
+        else:
+            sys.modules["frappe"] = self._previous
+
+    def test_unchanged_reference_passes(self):
+        reference.validate_reference(self.doc)  # 编辑正文等无关字段不该被拦
+
+    def test_hand_edited_hash_is_rejected(self):
+        self.doc.values["interpretation_hash"] = "c" * 64
+        with self.assertRaises(RuntimeError) as ctx:
+            reference.validate_reference(self.doc)
+        self.assertIn("只能由文档系统回写", str(ctx.exception))
+        self.assertIn("interpretation_hash", str(ctx.exception))
+
+    def test_hand_cleared_reference_is_rejected(self):
+        # 清空三个字段能绕过 reference_errors（全空合法），所以必须靠「与旧值比对」拦住：
+        # 摘除指针只能走 detach_reference，否则审计链上看不出是谁摘的。
+        for name in reference.REFERENCE_FIELDS:
+            self.doc.values[name] = ""
+        with self.assertRaises(RuntimeError) as ctx:
+            reference.validate_reference(self.doc)
+        self.assertIn("只能由文档系统回写", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

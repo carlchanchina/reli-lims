@@ -1,10 +1,13 @@
 """设备物理规格校验与匹配的离线单测（不依赖 Frappe 运行时）。"""
 import json
+import sys
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
 
-from reli_lims import equipment_spec
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from reli_lims import equipment_spec  # noqa: E402
 
 
 def row(**values):
@@ -482,6 +485,39 @@ class TestRequirementValidity(unittest.TestCase):
         self.assertEqual(covered, aggregated)
 
 
+class TestUnitSourceOfRequirement(unittest.TestCase):
+    """需求缺单位时必须按规范单位解释（#38 第 5 轮评审第 1 条）。
+
+    若回退到「设备行原始单位」，同一段物理量程录成 °C 或 K 会让同一份需求得出
+    两种结论——covers()/coverage() 是 #37 跨设备比对的判据，必须与录入单位无关。
+    """
+
+    def test_missing_unit_ignores_equipment_row_unit(self):
+        celsius = row(unit="°C", min_value=-40, max_value=180)
+        kelvin = row(unit="K", min_value=233.15, max_value=453.15)
+        req = {"parameter_key": "temperature", "value": 85}
+        self.assertEqual(equipment_spec.covers(celsius, req)[0], "exact")
+        self.assertEqual(equipment_spec.covers(kelvin, req)[0], "exact")
+        self.assertEqual(
+            equipment_spec.coverage([celsius], [req])[0]["match_type"],
+            equipment_spec.coverage([kelvin], [req])[0]["match_type"],
+        )
+
+    def test_explicit_requirement_unit_is_still_honoured(self):
+        # 需求明确写了单位就要按它解释：85 K 远低于 -40 °C 以下限，不能被当成 85 °C
+        self.assertEqual(
+            equipment_spec.covers(row(), {"parameter_key": "temperature", "value": 85, "unit": "K"})[0],
+            "out_of_scope",
+        )
+
+    def test_invalid_equipment_row_reports_spec_invalid_instead_of_raising(self):
+        # 行单位不属于该参数：covers 返回 out_of_scope，不能把 ValueError 冒到 API 层变 500
+        broken = row(unit="%RH")
+        match_type, gaps = equipment_spec.covers(broken, {"parameter_key": "temperature", "value": 25})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "spec_invalid")
+
+
 class TestDimensionAxisDirtyRows(unittest.TestCase):
     """尺寸没有轴等于没写规格；脏行也不能被轴缺失洗成 probable（#38 评审第 2 条）。"""
 
@@ -526,9 +562,16 @@ class TestFingerprintConditions(unittest.TestCase):
             equipment_spec.fingerprint([row(test_condition="  ")]),
         )
 
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_order_independent_within_same_parameter_and_axis(self):
+        # 同一 (参数, 轴) 在不同 test_condition 下各存一行是允许的：只按
+        # (parameter_key, axis) 排序时这两行并列，换序会算出不同指纹，
+        # 让审计误判「规格已变更」（#38 第 5 轮评审第 2 条）。
+        unloaded = row(test_condition="空载")
+        loaded = row(min_value=-40, max_value=150, test_condition="满载 500 kg")
+        self.assertNotEqual(equipment_spec.fingerprint([unloaded]),
+                            equipment_spec.fingerprint([loaded]))
+        self.assertEqual(equipment_spec.fingerprint([unloaded, loaded]),
+                         equipment_spec.fingerprint([loaded, unloaded]))
 
 
 class TestDirtySpecRows(unittest.TestCase):
@@ -660,3 +703,7 @@ class TestSpecDedupeKey(unittest.TestCase):
             row(min_value=-40, max_value=150, test_condition="空载"),
         ]
         self.assertTrue(any("重复" in e for e in equipment_spec.validate_specs(rows)))
+
+
+if __name__ == "__main__":
+    unittest.main()

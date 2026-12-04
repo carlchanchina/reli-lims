@@ -12,6 +12,8 @@
 
 本模块不 import frappe，可离线单测（见 tests/test_equipment_spec.py）。
 """
+import hashlib
+import json
 import math
 from datetime import date, datetime
 
@@ -277,9 +279,13 @@ def covers(row, requirement, target_unit=None):
             "requirement_parameter": requirement_key,
         }]
 
-    unit = dictionary.resolve_unit(_row_get(row, "unit"), key)[0]
     target_unit = target_unit or dictionary.PARAMETERS[key]["canonical_unit"]
-    spec_low, spec_high, _ = bounds(row, target_unit)
+    try:
+        spec_low, spec_high, _ = bounds(row, target_unit)
+    except ValueError as exc:
+        # 行本身不合法（单位不属于该参数、single_value 缺标称值）时必须在轴检查之前报 spec_invalid：
+        # 既不能靠「缺轴」把它降级成 probable，也不能让 ValueError 冒到 API 层变成 500。
+        return "out_of_scope", [{"reason": "spec_invalid", "detail": str(exc)}]
 
     # 轴检查放在 bounds() 之后：行本身不合法（如 single_value 缺标称值）时
     # 必须先报 spec_invalid，不能靠「缺轴」把它降级成 probable 蒙过去。
@@ -301,7 +307,12 @@ def covers(row, requirement, target_unit=None):
             "requirement_axis": req_axis,
         }]
 
-    req_unit = requirement.get("unit") or unit
+    req_unit = requirement.get("unit") or ""
+    if not req_unit:
+        # 需求缺单位时必须按规范单位解释，不能回退到设备行单位：同一段物理量程录成
+        # °C 或 K 会让同一份需求算出 exact 与 out_of_scope 两种结论（#37 跨设备比对会
+        # 因此不稳定）。规范单位是唯一与设备行无关的确定解释。
+        req_unit = dictionary.PARAMETERS[key]["canonical_unit"]
     try:
         req_unit = dictionary.resolve_unit(req_unit, key)[0]
     except ValueError as exc:
@@ -495,9 +506,6 @@ def fingerprint(rows):
     同一段量程在「空载」与「满载」下不是同一条能力，条件变了指纹必须跟着变，
     否则拿指纹做审核留痕时看不出条件已被改过。
     """
-    import hashlib
-    import json
-
     normalized = []
     for row in rows or []:
         key = _row_get(row, "parameter_key")
@@ -519,9 +527,19 @@ def fingerprint(rows):
             "source": _row_get(row, "source") or None,
             "test_condition": str(_row_get(row, "test_condition") or "").strip() or None,
         })
-    payload = json.dumps(sorted(normalized, key=lambda r: (r["parameter_key"], r["axis"] or "")),
+    payload = json.dumps(sorted(normalized, key=_spec_sort_key),
                          ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _spec_sort_key(record):
+    """按归一化记录的规范 JSON 排序：指纹必须对子表行序不敏感。
+
+    同一 (参数, 轴) 允许在不同 test_condition 下各存一行（validate_specs 如此放行），
+    只用 (parameter_key, axis) 排序在并列时退化成「取决于输入顺序」——把两行上下
+    调换就会算出不同指纹，让审计误判「规格已变更」。规范 JSON 是内容的全序键。
+    """
+    return json.dumps(record, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def _clean_number(value):

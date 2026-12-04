@@ -25,8 +25,20 @@ def _install_fake_frappe():
     return previous
 
 
-_previous = _install_fake_frappe()
+_previous_frappe = _install_fake_frappe()
 from reli_lims import parameter_api  # noqa: E402
+
+
+def tearDownModule():
+    """跑完本模块就把假 frappe 摘掉。
+
+    `unittest discover` 在同一个进程里跑所有模块，假 frappe 若留在 sys.modules，
+    后面所有模块都会带它跑（例如 standard_interpretation 的门禁测试会被假 throw 劫持）。
+    """
+    if _previous_frappe is None:
+        sys.modules.pop("frappe", None)
+    else:
+        sys.modules["frappe"] = _previous_frappe
 
 
 class TestConvertValueContract(unittest.TestCase):
