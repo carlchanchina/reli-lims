@@ -97,3 +97,72 @@ class TestNormalize(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReferenceWriteLock(unittest.TestCase):
+    """attach / detach 都必须取行锁：否则并发回调会 lost update（#38 评审第 3 条）。"""
+
+    def setUp(self):
+        import sys
+        import types
+
+        calls = []
+        self.calls = calls
+
+        class FakeDoc:
+            def __init__(self):
+                self.values = {
+                    "interpretation_document": "WD-IN-2026-0361",
+                    "interpretation_version": "AV-STD-0361-v2",
+                    "interpretation_hash": HASH,
+                }
+                self.saved = 0
+                self.comments = []
+
+            def check_permission(self, perm):
+                calls.append(("perm", perm))
+
+            def get(self, name):
+                return self.values.get(name)
+
+            def set(self, name, value):
+                self.values[name] = value
+
+            def add_comment(self, kind, text):
+                self.comments.append((kind, text))
+
+            def save(self):
+                self.saved += 1
+
+        self.doc = FakeDoc()
+
+        def get_doc(doctype, name, for_update=False):
+            calls.append(("get_doc", doctype, name, for_update))
+            return self.doc
+
+        fake = types.ModuleType("frappe")
+        fake.get_doc = get_doc
+        fake.flags = {}
+        fake.throw = lambda message: (_ for _ in ()).throw(RuntimeError(message))
+
+        self._previous = sys.modules.get("frappe")
+        sys.modules["frappe"] = fake
+
+    def tearDown(self):
+        import sys
+
+        if self._previous is None:
+            sys.modules.pop("frappe", None)
+        else:
+            sys.modules["frappe"] = self._previous
+
+    def test_attach_takes_row_lock(self):
+        reference.attach_reference("GB/T 2423.1-2008", "WD-IN-2026-0361", "AV-STD-0361-v3", "b" * 64)
+        self.assertIn(("get_doc", "Test Standard", "GB/T 2423.1-2008", True), self.calls)
+        self.assertEqual(self.doc.saved, 1)
+
+    def test_detach_takes_row_lock(self):
+        reference.detach_reference("GB/T 2423.1-2008")
+        self.assertIn(("get_doc", "Test Standard", "GB/T 2423.1-2008", True), self.calls)
+        self.assertEqual(self.doc.saved, 1)
+        self.assertEqual(self.doc.get("interpretation_hash"), "")

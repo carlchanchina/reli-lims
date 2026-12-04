@@ -185,6 +185,34 @@ def bounds(row, target_unit=None):
     )
 
 
+def requirement_error(requirement):
+    """requirement 自身的合法性检查（与具体设备无关）。
+
+    非法的需求（未知参数键 / 单位不属于该参数 / 三个取值全空）一律 out_of_scope：
+    否则同一条脏需求会因「设备恰好有/没有该参数行」得到两种结论——
+    没行时 coverage() 返回 probable(spec_missing)，有行时 covers() 返回 out_of_scope，
+    而 #37 会把 probable 当「可能满足」收录。
+    """
+    if not isinstance(requirement, dict):
+        return {"reason": "requirement_invalid", "detail": "requirement 必须是对象"}
+    key = requirement.get("parameter_key")
+    if key not in dictionary.PARAMETERS:
+        return {"reason": "unknown_parameter", "parameter_key": key}
+    req_unit = requirement.get("unit")
+    if req_unit not in (None, ""):
+        try:
+            dictionary.resolve_unit(req_unit, key)
+        except ValueError as exc:
+            return {"reason": "unknown_unit", "detail": str(exc)}
+    if (
+        requirement.get("value") in (None, "")
+        and requirement.get("min") in (None, "")
+        and requirement.get("max") in (None, "")
+    ):
+        return {"reason": "requirement_empty", "parameter_key": key}
+    return None
+
+
 def covers(row, requirement, target_unit=None):
     """判断一条设备规格是否覆盖一项要求。
 
@@ -195,9 +223,10 @@ def covers(row, requirement, target_unit=None):
     if key not in dictionary.PARAMETERS:
         return "out_of_scope", [{"reason": "unknown_parameter", "parameter_key": key}]
 
+    invalid = requirement_error(requirement)
+    if invalid:
+        return "out_of_scope", [invalid]
     requirement_key = requirement.get("parameter_key")
-    if requirement_key not in dictionary.PARAMETERS:
-        return "out_of_scope", [{"reason": "unknown_parameter", "parameter_key": requirement_key}]
     if requirement_key != key:
         # 不同参数之间没有可比性，不能因为数值碰巧落在区间里就判满足
         return "out_of_scope", [{
@@ -206,8 +235,17 @@ def covers(row, requirement, target_unit=None):
             "requirement_parameter": requirement_key,
         }]
 
+    unit = dictionary.resolve_unit(_row_get(row, "unit"), key)[0]
+    target_unit = target_unit or dictionary.PARAMETERS[key]["canonical_unit"]
+    spec_low, spec_high, _ = bounds(row, target_unit)
+
+    # 轴检查放在 bounds() 之后：行本身不合法（如 single_value 缺标称值）时
+    # 必须先报 spec_invalid，不能靠「缺轴」把它降级成 probable 蒙过去。
     spec_axis = _row_get(row, "axis")
     req_axis = requirement.get("axis")
+    if key == "dimension" and not spec_axis:
+        # 尺寸没有轴等于没写规格：数值碰巧落在区间里也不能判满足（历史/导入脏行）
+        return "probable", [{"reason": "spec_axis_missing"}]
     if key == "dimension" and spec_axis and not req_axis:
         return "probable", [{
             "reason": "requirement_axis_unspecified",
@@ -220,10 +258,6 @@ def covers(row, requirement, target_unit=None):
             "equipment_axis": spec_axis,
             "requirement_axis": req_axis,
         }]
-
-    unit = dictionary.resolve_unit(_row_get(row, "unit"), key)[0]
-    target_unit = target_unit or dictionary.PARAMETERS[key]["canonical_unit"]
-    spec_low, spec_high, _ = bounds(row, target_unit)
 
     req_unit = requirement.get("unit") or unit
     try:
@@ -304,7 +338,11 @@ def coverage(rows, requirements):
     """批量匹配：每个要求给 exact / probable / out_of_scope 与缺口。
 
     缺该参数维度的规格 → probable（不能当作满足）；越界 → out_of_scope。
-    多个候选都不满足时，返回缺口最小的那台（差 5 °C 不该被差 120 °C 的设备顶掉答案）。
+    多个候选都不满足时，先按 match_type 分档，同档再返回缺口最小的那台
+    （差 5 °C 不该被差 120 °C 的设备顶掉答案）。
+    契约：`rows` 必须是**同一台设备**的规格行。本函数是「这台设备能不能做这项要求」，
+    不回答「哪台设备能覆盖全部要求」——跨设备聚合由 #37 负责（否则每个要求各自选中的
+    可能是不同设备，拼起来没有意义）。
     注意：本函数只比数值区间，**不校验 test_condition**（空载/负载、环境温度等适用条件），
     适用条件必须由人工复核；结果里带出所选设备的 test_condition 供审核参考。
     也**不做校准否决**（calibration_status 是另一条准入条件，由 #37 聚合时按
@@ -314,6 +352,17 @@ def coverage(rows, requirements):
     for requirement in requirements or []:
         key = requirement.get("parameter_key")
         req_axis = requirement.get("axis")
+        invalid = requirement_error(requirement)
+        if invalid:
+            # 脏需求不参与匹配，也不降级成 probable（见 requirement_error 说明）
+            results.append({
+                "requirement": requirement,
+                "match_type": "out_of_scope",
+                "gaps": [invalid],
+                "equipment_ref": None,
+                "test_condition": None,
+            })
+            continue
         candidates = [
             row for row in (rows or [])
             if _row_get(row, "parameter_key") == key
@@ -383,7 +432,12 @@ def calibration_status(valid_until, on_date=None):
 
 
 def fingerprint(rows):
-    """规格指纹：给匹配/审核快照引用用，稳定可比（与 equipment_snapshot 无关）。"""
+    """规格指纹：给匹配/审核快照引用用，稳定可比（与 equipment_snapshot 无关）。
+
+    覆盖：规范参数键、轴、规范单位、有效边界、来源、适用条件（test_condition，归一后去空白）。
+    同一段量程在「空载」与「满载」下不是同一条能力，条件变了指纹必须跟着变，
+    否则拿指纹做审核留痕时看不出条件已被改过。
+    """
     import hashlib
     import json
 
@@ -406,6 +460,7 @@ def fingerprint(rows):
             "min": low,
             "max": high,
             "source": _row_get(row, "source") or None,
+            "test_condition": str(_row_get(row, "test_condition") or "").strip() or None,
         })
     payload = json.dumps(sorted(normalized, key=lambda r: (r["parameter_key"], r["axis"] or "")),
                          ensure_ascii=False, sort_keys=True, separators=(",", ":"))

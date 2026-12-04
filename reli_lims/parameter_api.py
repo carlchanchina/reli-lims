@@ -38,9 +38,13 @@ def normalize_parameter(text):
 @frappe.whitelist()
 def convert_value(value, from_unit, to_unit, parameter=None):
     """确定性单位换算。跨参数换算会被拒绝。"""
+    # JSON 里传 list/dict、或同名 form 字段重复时，parameter 不是 str；
+    # 直接拿去查字典会抛 TypeError: unhashable type 并变成 500，违反本模块「失败返回 ok:false」的契约。
+    if parameter not in (None, "") and not isinstance(parameter, str):
+        return {"ok": False, "message": f"parameter 必须是字符串或空，实际 {type(parameter).__name__}"}
     try:
         result = parameter_dictionary.convert(value, from_unit, to_unit, parameter or None)
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         return {"ok": False, "message": str(exc)}
     return {
         "ok": True,
@@ -63,6 +67,8 @@ def parse(text):
 @frappe.whitelist()
 def equipment_specs(asset):
     """读一台设备的结构化规格 + 校准有效性 + 指纹（只读，用于匹配与审核留痕）。"""
+    if not isinstance(asset, str) or not asset.strip():
+        return {"ok": False, "message": f"asset 必须是设备名（字符串），实际 {type(asset).__name__}"}
     try:
         doc = frappe.get_doc("Asset", asset)
         doc.check_permission("read")

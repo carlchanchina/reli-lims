@@ -456,3 +456,76 @@ class TestDocTypeOptionsParity(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRequirementValidity(unittest.TestCase):
+    """脏需求不能靠「设备恰好没有该参数行」降级成 probable（#38 评审第 1 条）。"""
+
+    def test_unknown_parameter_is_out_of_scope_even_without_candidate_rows(self):
+        results = equipment_spec.coverage(
+            [row()], [{"parameter_key": "hardness", "value": 50, "unit": "HRC"}])
+        self.assertEqual(results[0]["match_type"], "out_of_scope")
+        self.assertEqual(results[0]["gaps"][0]["reason"], "unknown_parameter")
+
+    def test_unknown_unit_is_out_of_scope_even_without_candidate_rows(self):
+        results = equipment_spec.coverage(
+            [row(parameter_key="load", unit="N", relation="range", min_value=0, max_value=1000)],
+            [{"parameter_key": "humidity", "value": 50, "unit": "PH"}])
+        self.assertEqual(results[0]["match_type"], "out_of_scope")
+        self.assertEqual(results[0]["gaps"][0]["reason"], "unknown_unit")
+
+    def test_empty_requirement_is_out_of_scope_not_probable(self):
+        results = equipment_spec.coverage([row()], [{"parameter_key": "temperature"}])
+        self.assertEqual(results[0]["match_type"], "out_of_scope")
+        self.assertEqual(results[0]["gaps"][0]["reason"], "requirement_empty")
+
+    def test_requirement_and_covers_agree_on_dirty_input(self):
+        req = {"parameter_key": "hardness", "value": 50, "unit": "HRC"}
+        covered = equipment_spec.covers(row(), req)[0]
+        aggregated = equipment_spec.coverage([row()], [req])[0]["match_type"]
+        self.assertEqual(covered, aggregated)
+
+
+class TestDimensionAxis(unittest.TestCase):
+    """尺寸没有轴等于没写规格；脏行也不能被轴缺失洗成 probable（#38 评审第 2 条）。"""
+
+    def test_dimension_row_without_axis_is_never_exact(self):
+        dirty = row(parameter_key="dimension", axis=None, relation="nominal_tolerance",
+                    min_value=None, max_value=None, nominal_value=600, tolerance=5, unit="mm")
+        match_type, gaps = equipment_spec.covers(
+            dirty, {"parameter_key": "dimension", "value": 600, "unit": "mm"})
+        self.assertEqual(match_type, "probable")
+        self.assertEqual(gaps[0]["reason"], "spec_axis_missing")
+
+    def test_invalid_dimension_row_still_reports_spec_invalid(self):
+        # 行本身不合法（single_value 缺标称值）+ 缺轴：必须先报 spec_invalid，不能靠缺轴蒙成 probable
+        results = equipment_spec.coverage(
+            [row(parameter_key="dimension", axis=None, relation="single_value",
+                 nominal_value=None, min_value=5, unit="mm")],
+            [{"parameter_key": "dimension", "value": 500, "unit": "mm"}])
+        self.assertEqual(results[0]["match_type"], "out_of_scope")
+        self.assertEqual(results[0]["gaps"][0]["reason"], "spec_invalid")
+
+    def test_concrete_axis_row_is_filtered_when_requirement_has_no_axis(self):
+        # 有轴规格 vs 无轴需求：无法确认方向，只能 probable
+        results = equipment_spec.coverage(
+            [row(parameter_key="dimension", axis="width", relation="nominal_tolerance",
+                 min_value=None, max_value=None, nominal_value=600, tolerance=5, unit="mm")],
+            [{"parameter_key": "dimension", "value": 600, "unit": "mm"}])
+        self.assertEqual(results[0]["match_type"], "probable")
+        self.assertEqual(results[0]["gaps"][0]["reason"], "requirement_axis_unspecified")
+
+
+class TestFingerprintConditions(unittest.TestCase):
+    def test_test_condition_change_changes_fingerprint(self):
+        # 同一段量程在空载与满载下不是同一条能力，条件变了指纹必须变
+        self.assertNotEqual(
+            equipment_spec.fingerprint([row(test_condition="空载")]),
+            equipment_spec.fingerprint([row(test_condition="满载 500 kg")]),
+        )
+
+    def test_blank_and_none_test_condition_agree(self):
+        self.assertEqual(
+            equipment_spec.fingerprint([row(test_condition=None)]),
+            equipment_spec.fingerprint([row(test_condition="  ")]),
+        )

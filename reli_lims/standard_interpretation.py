@@ -138,7 +138,10 @@ def detach_reference(standard):
     """清空指针（标准换版或解读作废时用，同样只能走服务端）。"""
     import frappe
 
-    doc = frappe.get_doc("Test Standard", standard)
+    # 与 attach_reference 一样取行锁：否则 detach 可能读到旧指针再保存，
+    # 把并发 attach 刚挂上的已审核版本静默覆盖掉（lost update），
+    # 而指针是外部审核结果的唯一引用，覆盖后 LIMS 会指向错误版本。
+    doc = frappe.get_doc("Test Standard", standard, for_update=True)
     doc.check_permission("write")
     if not any(doc.get(name) for name in REFERENCE_FIELDS):
         return
