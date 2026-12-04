@@ -1,0 +1,296 @@
+"""Deterministic test-parameter and unit dictionary.
+
+为什么是代码而不是 DocType：这组键名是 #37 确定性 Tool API、设备规格匹配与
+`equipment-spec-extraction@1.0.0` Schema 三方的共同契约，改动必须走代码评审而不是
+后台随手改主数据；否则同一份数据在 LIMS、文档系统与 Agent 侧会各算一套。
+
+约定：
+- 本模块不 import frappe，可离线单测（见 tests/test_parameter_dictionary.py）。
+- 规范键（key）与 agent-knowledge-lab 的 `equipment-spec-extraction@1.0.0`
+  `definitions.parameterKey` 枚举严格一致，新增键必须同步升级两边版本。
+- 单位换算一律走「先换到基准单位、再换到目标单位」，基准单位见 canonical_unit；
+  温度这类带偏移的量（K/°F）用 (factor, offset) 表示 base = v * factor + offset，
+  禁止用纯乘系数糊过去。
+"""
+import math
+import re
+import unicodedata
+
+DICTIONARY_VERSION = "1.0.0"
+
+# 规范键（顺序即 UI 展示顺序，也是 Schema 枚举顺序）
+PARAMETER_KEYS = (
+    "temperature",
+    "humidity",
+    "duration",
+    "ramp_rate",
+    "frequency",
+    "acceleration",
+    "dimension",
+    "load",
+)
+
+# units: 规范单位 -> (factor, offset)，base = value * factor + offset
+PARAMETERS = {
+    "temperature": {
+        "label_zh": "温度",
+        "canonical_unit": "°C",
+        "units": {"°C": (1.0, 0.0), "K": (1.0, -273.15), "°F": (5.0 / 9.0, -32.0 * 5.0 / 9.0)},
+        "unit_aliases": {
+            "°c": "°C", "c": "°C", "度": "°C", "摄氏": "°C", "摄氏度": "°C", "degc": "°C",
+            "k": "K", "开尔文": "K",
+            "°f": "°F", "f": "°F", "华氏": "°F", "华氏度": "°F",
+        },
+        "aliases": ["温度", "试验温度", "环境温度", "箱内温度", "temperature", "temp", "t"],
+    },
+    "humidity": {
+        "label_zh": "相对湿度",
+        "canonical_unit": "%RH",
+        "units": {"%RH": (1.0, 0.0)},
+        "unit_aliases": {
+            "%rh": "%RH", "rh": "%RH", "rh%": "%RH", "%": "%RH",
+            "相对湿度": "%RH", "湿度": "%RH", "humidity": "%RH",
+        },
+        "aliases": ["相对湿度", "湿度", "rh", "humidity"],
+    },
+    "duration": {
+        "label_zh": "时长",
+        "canonical_unit": "h",
+        "units": {"h": (1.0, 0.0), "min": (1.0 / 60.0, 0.0), "s": (1.0 / 3600.0, 0.0), "d": (24.0, 0.0)},
+        "unit_aliases": {
+            "h": "h", "hr": "h", "hrs": "h", "hour": "h", "hours": "h", "小时": "h", "时": "h",
+            "min": "min", "mins": "min", "minute": "min", "分钟": "min", "分": "min",
+            "s": "s", "sec": "s", "second": "s", "秒": "s",
+            "d": "d", "day": "d", "days": "d", "天": "d", "日": "d",
+        },
+        "aliases": ["时长", "持续时间", "保持时间", "试验时间", "duration", "time", "holdtime"],
+    },
+    "ramp_rate": {
+        "label_zh": "温变速率",
+        "canonical_unit": "°C/min",
+        "units": {
+            "°C/min": (1.0, 0.0), "K/min": (1.0, 0.0),
+            "°C/h": (1.0 / 60.0, 0.0), "K/h": (1.0 / 60.0, 0.0),
+            "°C/s": (60.0, 0.0),
+        },
+        "unit_aliases": {
+            "°c/min": "°C/min", "k/min": "K/min", "℃/min": "°C/min", "度/分": "°C/min", "度/分钟": "°C/min",
+            "°c/h": "°C/h", "k/h": "K/h", "度/小时": "°C/h",
+            "°c/s": "°C/s",
+        },
+        "aliases": ["温变速率", "温度变化速率", "升温速率", "降温速率", "变温速率", "ramp rate"],
+    },
+    "frequency": {
+        "label_zh": "频率",
+        "canonical_unit": "Hz",
+        "units": {"Hz": (1.0, 0.0), "kHz": (1e3, 0.0), "MHz": (1e6, 0.0), "GHz": (1e9, 0.0)},
+        "unit_aliases": {"hz": "Hz", "赫兹": "Hz", "khz": "kHz", "mhz": "MHz", "ghz": "GHz"},
+        "aliases": ["频率", "振动频率", "frequency", "freq"],
+    },
+    "acceleration": {
+        "label_zh": "加速度",
+        "canonical_unit": "m/s²",
+        "units": {"m/s²": (1.0, 0.0), "g": (9.80665, 0.0), "Gal": (0.01, 0.0)},
+        "unit_aliases": {"m/s2": "m/s²", "m/s^2": "m/s²", "g": "g", "gal": "Gal", "重力加速度": "g"},
+        "aliases": ["加速度", "振动加速度", "冲击加速度", "acceleration", "accel"],
+    },
+    "dimension": {
+        "label_zh": "尺寸",
+        "canonical_unit": "mm",
+        "units": {"mm": (1.0, 0.0), "cm": (10.0, 0.0), "m": (1000.0, 0.0), "µm": (0.001, 0.0), "in": (25.4, 0.0)},
+        "unit_aliases": {
+            "mm": "mm", "毫米": "mm", "cm": "cm", "厘米": "cm", "m": "m", "米": "m",
+            "um": "µm", "μm": "µm", "µm": "µm", "微米": "µm",
+            "in": "in", "inch": "in", "英寸": "in",
+        },
+        "aliases": ["尺寸", "长", "宽", "高", "深度", "直径", "dimension", "size", "length", "width", "height"],
+    },
+    "load": {
+        "label_zh": "载荷",
+        "canonical_unit": "N",
+        "units": {
+            "N": (1.0, 0.0), "kN": (1000.0, 0.0), "kgf": (9.80665, 0.0),
+            "kg": (9.80665, 0.0), "t": (9806.65, 0.0), "lbf": (4.4482216152605, 0.0),
+        },
+        "unit_aliases": {
+            "n": "N", "牛顿": "N", "kn": "kN", "千牛": "kN",
+            "kgf": "kgf", "公斤力": "kgf",
+            "kg": "kg", "千克": "kg", "公斤": "kg",
+            "t": "t", "吨": "t",
+            "lbf": "lbf",
+        },
+        "aliases": ["载荷", "负荷", "负载", "试验力", "load", "force"],
+    },
+}
+
+# 设备品类码（与 agent-knowledge-lab equipment-spec-extraction@1.0.0 的 equipmentCategory 一致）
+EQUIPMENT_CATEGORIES = (
+    "temperature_humidity_chamber",
+    "thermal_shock_chamber",
+    "vibration_shaker",
+    "mechanical_shock_machine",
+    "drop_tester",
+    "salt_spray_chamber",
+    "ip_test_equipment",
+    "emc_chamber",
+    "universal_testing_machine",
+    "oven_furnace",
+    "other",
+)
+
+# 尺寸维度轴，与 Schema 的 axis 枚举一致
+DIMENSION_AXES = ("length", "width", "height", "depth", "diameter", "diagonal", "other")
+
+_QUANTITY_RE = re.compile(r"^\s*([+-]?\d+(?:\.\d+)?)\s*(.*?)\s*$")
+_KEY_SUFFIXES = ("设定值", "要求值", "参数值", "参数", "值")
+
+_unit_index = None
+_alias_index = None
+
+
+def _norm_text(text):
+    """NFKC + 去空白/下划线/连字符 + 小写；℃ 经 NFKC 会变成 °C，² 变成 2。"""
+    if text is None:
+        return ""
+    folded = unicodedata.normalize("NFKC", str(text)).strip().lower()
+    return re.sub(r"[\s_\-]+", "", folded)
+
+
+def _build_indexes():
+    global _unit_index, _alias_index
+    if _unit_index is not None and _alias_index is not None:
+        return _unit_index, _alias_index
+
+    unit_index = {}
+    alias_index = {}
+    for key in PARAMETER_KEYS:
+        spec = PARAMETERS[key]
+        table = {}
+        for unit in spec["units"]:
+            table[_norm_text(unit)] = unit
+        for alias, unit in spec["unit_aliases"].items():
+            table[_norm_text(alias)] = unit
+        unit_index[key] = table
+        for alias in spec["aliases"]:
+            alias_index[_norm_text(alias)] = key
+        alias_index[_norm_text(key)] = key
+
+    _unit_index, _alias_index = unit_index, alias_index
+    return _unit_index, _alias_index
+
+
+def normalize_key(text):
+    """把各种写法归一到规范键；认不出来返回 None，不做模糊猜测。"""
+    alias_index = _build_indexes()[1]
+    norm = _norm_text(text)
+    if not norm:
+        return None
+    if norm in alias_index:
+        return alias_index[norm]
+    for suffix in _KEY_SUFFIXES:
+        suffix_norm = _norm_text(suffix)
+        if norm.endswith(suffix_norm) and norm[: -len(suffix_norm)] in alias_index:
+            return alias_index[norm[: -len(suffix_norm)]]
+    return None
+
+
+def resolve_unit(text, key=None):
+    """单位写法 -> (规范单位, 所属参数键)。无法识别或跨参数歧义时抛 ValueError。"""
+    unit_index = _build_indexes()[0]
+    norm = _norm_text(text)
+    if not norm:
+        raise ValueError("单位不能为空。")
+    if key is not None:
+        if key not in unit_index:
+            raise ValueError(f"未知参数键：{key}")
+        unit = unit_index[key].get(norm)
+        if unit is None:
+            raise ValueError(f"参数 {key} 不支持单位 {text!r}，可用：{', '.join(PARAMETERS[key]['units'])}")
+        return unit, key
+
+    hits = [(unit, k) for k, table in unit_index.items() if (unit := table.get(norm)) is not None]
+    if not hits:
+        raise ValueError(f"无法识别的单位：{text!r}")
+    keys = {k for _, k in hits}
+    if len(keys) > 1:
+        raise ValueError(f"单位 {text!r} 在多个参数下都存在（{', '.join(sorted(keys))}），必须指定参数键。")
+    return hits[0]
+
+
+def convert(value, from_unit, to_unit, key=None):
+    """确定性换算：value 从 from_unit 换到 to_unit，返回 float。
+
+    禁止跨参数换算（如把 Hz 换成 mm）；温度走偏移换算，不是简单乘系数。
+    """
+    number = _as_number(value)
+    src_unit, src_key = resolve_unit(from_unit, key)
+    dst_unit, dst_key = resolve_unit(to_unit, key or src_key)
+    if src_key != dst_key:
+        raise ValueError(f"不支持跨参数换算：{src_key} -> {dst_key}")
+    factor_src, offset_src = PARAMETERS[src_key]["units"][src_unit]
+    factor_dst, offset_dst = PARAMETERS[dst_key]["units"][dst_unit]
+    base = number * factor_src + offset_src
+    result = (base - offset_dst) / factor_dst
+    # 消掉 47.99999999999999 这类浮点噪声；用 12 位有效数字而不是固定小数位，
+    # 否则 1 s -> 0.000278 h 这种小值会被截得再换回来对不上。
+    return float(f"{result:.12g}")
+
+
+def to_canonical(value, unit, key):
+    """把值换到该参数的基准单位。"""
+    canonical = PARAMETERS[key]["canonical_unit"]
+    return convert(value, unit, canonical, key)
+
+
+def parse_quantity(text):
+    """解析 '85度' / '2天' / '-55 °C' / '5℃/min' 这类片段。
+
+    返回 dict(key, unit, value, canonical_value, canonical_unit)；解析不出则返回 None。
+    这是给历史文本/Excel 导入用的归一入口，宁可返回 None 也不猜。
+    """
+    match = _QUANTITY_RE.match(str(text or ""))
+    if not match:
+        return None
+    raw_value, unit_text = match.group(1), match.group(2)
+    if not unit_text:
+        return None
+    try:
+        unit, key = resolve_unit(unit_text)
+    except ValueError:
+        return None
+    value = _as_number(raw_value)
+    return {
+        "key": key,
+        "unit": unit,
+        "value": value,
+        "canonical_unit": PARAMETERS[key]["canonical_unit"],
+        "canonical_value": to_canonical(value, unit, key),
+        "dictionary_version": DICTIONARY_VERSION,
+    }
+
+
+def describe(key):
+    """给 API/前端用的单参数说明。"""
+    spec = PARAMETERS[key]
+    return {
+        "key": key,
+        "label_zh": spec["label_zh"],
+        "canonical_unit": spec["canonical_unit"],
+        "units": list(spec["units"]),
+        "aliases": list(spec["aliases"]),
+        "dictionary_version": DICTIONARY_VERSION,
+    }
+
+
+def describe_all():
+    return [describe(key) for key in PARAMETER_KEYS]
+
+
+def _as_number(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"不是有效数值：{value!r}") from None
+    if not math.isfinite(number):
+        raise ValueError(f"不是有效数值：{value!r}")
+    return number

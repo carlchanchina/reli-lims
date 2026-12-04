@@ -1,0 +1,100 @@
+"""参数字典与设备规格的只读 API（供前端、Agent Tool Adapter 与文档系统调用）。
+
+设计取向：全部确定性、全部只读、失败返回 {ok: false, message}，不抛 500。
+写设备规格仍走 Desk 表单（Asset）与后续 #37 的受控写入 API，这里不开写口。
+"""
+import frappe
+
+from . import equipment_spec, parameter_dictionary
+
+
+@frappe.whitelist()
+def dictionary():
+    """整份参数字典（键名 / 中文名 / 单位 / 别名）与相关枚举。"""
+    return {
+        "ok": True,
+        "version": parameter_dictionary.DICTIONARY_VERSION,
+        "parameters": parameter_dictionary.describe_all(),
+        "categories": list(parameter_dictionary.EQUIPMENT_CATEGORIES),
+        "axes": list(parameter_dictionary.DIMENSION_AXES),
+        "relations": list(equipment_spec.SPEC_RELATIONS),
+        "sources": list(equipment_spec.SPEC_SOURCES),
+    }
+
+
+@frappe.whitelist()
+def normalize_parameter(text):
+    """把『温度』『RH』『2天』里的参数名归一到规范键；认不出返回 matched=false。"""
+    key = parameter_dictionary.normalize_key(text)
+    return {
+        "ok": key is not None,
+        "matched": key is not None,
+        "key": key,
+        "label_zh": parameter_dictionary.PARAMETERS[key]["label_zh"] if key else None,
+        "dictionary_version": parameter_dictionary.DICTIONARY_VERSION,
+    }
+
+
+@frappe.whitelist()
+def convert_value(value, from_unit, to_unit, parameter=None):
+    """确定性单位换算。跨参数换算会被拒绝。"""
+    try:
+        result = parameter_dictionary.convert(value, from_unit, to_unit, parameter or None)
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc)}
+    return {
+        "ok": True,
+        "value": result,
+        "from_unit": parameter_dictionary.resolve_unit(from_unit, parameter or None)[0],
+        "to_unit": parameter_dictionary.resolve_unit(to_unit, parameter or None)[0],
+        "dictionary_version": parameter_dictionary.DICTIONARY_VERSION,
+    }
+
+
+@frappe.whitelist()
+def parse(text):
+    """解析『85度』『2天』『-55 °C』这类片段，输出规范键与基准单位值。"""
+    parsed = parameter_dictionary.parse_quantity(text)
+    if not parsed:
+        return {"ok": False, "message": f"无法解析为参数+数值+单位：{text!r}"}
+    return dict(parsed, ok=True)
+
+
+@frappe.whitelist()
+def equipment_specs(asset):
+    """读一台设备的结构化规格 + 校准有效性 + 指纹（只读，用于匹配与审核留痕）。"""
+    doc = frappe.get_doc("Asset", asset)
+    doc.check_permission("read")
+    rows = doc.get("custom_reli_specs") or []
+    specs = []
+    for row in rows:
+        entry = {
+            "parameter_key": row.get("parameter_key"),
+            "axis": row.get("axis") or None,
+            "relation": row.get("relation"),
+            "unit": row.get("unit"),
+            "min_value": row.get("min_value"),
+            "max_value": row.get("max_value"),
+            "nominal_value": row.get("nominal_value"),
+            "tolerance": row.get("tolerance"),
+            "test_condition": row.get("test_condition"),
+            "source": row.get("source") or None,
+        }
+        try:
+            low, high, canonical_unit = equipment_spec.bounds(row)
+            entry["canonical"] = {"min": low, "max": high, "unit": canonical_unit}
+        except ValueError as exc:
+            entry["canonical"] = {"error": str(exc)}
+        specs.append(entry)
+    return {
+        "ok": True,
+        "asset": doc.name,
+        "asset_name": doc.asset_name,
+        "laboratory": doc.get("custom_reli_laboratory"),
+        "category": doc.get("custom_reli_category"),
+        "calibration_until": str(doc.get("custom_reli_calibration_until") or "") or None,
+        "calibration_status": equipment_spec.calibration_status(doc.get("custom_reli_calibration_until")),
+        "specs": specs,
+        "spec_fingerprint": equipment_spec.fingerprint(rows),
+        "dictionary_version": parameter_dictionary.DICTIONARY_VERSION,
+    }

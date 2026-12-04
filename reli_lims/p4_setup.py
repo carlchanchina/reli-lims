@@ -2,7 +2,12 @@
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
+from .parameter_dictionary import EQUIPMENT_CATEGORIES
+
 TYPES = "\n检测服务\n普通服务\n实物商品"
+# 设备品类码与参数字典同源（parameter_dictionary.EQUIPMENT_CATEGORIES），
+# 避免 Asset 自定义字段与匹配逻辑各维护一份枚举。
+CATEGORIES = "\n" + "\n".join(EQUIPMENT_CATEGORIES)
 TECHNICAL = {
     "custom_reli_capability": ("检测能力", "Link", "Laboratory Capability"),
     "custom_reli_test_project": ("检测项目", "Link", "Test Project"),
@@ -33,7 +38,11 @@ def after_migrate():
               "Asset": [field("custom_reli_laboratory", "所属实验室", "Link", "Laboratory Profile"),
                   field("custom_reli_model", "设备型号", "Data"),
                   field("custom_reli_serial_no", "设备序列号", "Data"),
-                  field("custom_reli_parameters", "技术参数与工作范围", "Small Text"),
+                  field("custom_reli_category", "设备品类", "Select", CATEGORIES,
+                        description="能力匹配的第一层过滤；与文档系统设备规格抽取的品类码一致。"),
+                  field("custom_reli_parameters", "技术参数与工作范围", "Small Text",
+                        description="自由文本，保留历史录入方式。结构化量程请填下方『物理能力规格』子表。"),
+                  field("custom_reli_specs", "物理能力规格", "Table", "Laboratory Equipment Spec"),
                   field("custom_reli_equipment_status", "实验设备状态", "Select", "\n启用\n停用\n维护"),
                   field("custom_reli_calibration_until", "校准／检定有效期", "Date"),
                   field("custom_reli_scopes", "可执行检测项目与能力", "Table", "Laboratory Equipment Scope")]}

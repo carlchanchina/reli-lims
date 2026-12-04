@@ -2,10 +2,12 @@
 import frappe
 from frappe.utils import getdate, today, now_datetime
 
+from . import equipment_spec
+
 
 def validate_asset(doc, method=None):
     if not doc.get("custom_reli_laboratory"):
-        if doc.get("custom_reli_scopes"):
+        if doc.get("custom_reli_scopes") or doc.get("custom_reli_specs"):
             frappe.throw("请先选择设备所属实验室。")
         return
     if doc.get("asset_owner") not in (None, "", "Company"):
@@ -21,6 +23,10 @@ def validate_asset(doc, method=None):
                 ["laboratory", "test_project"], as_dict=True)
             if not cap or cap.laboratory != doc.custom_reli_laboratory or cap.test_project != row.test_project:
                 frappe.throw("设备适用能力必须属于同一实验室和检测项目。")
+    # 结构化物理规格：参数键/单位/区间必须可确定性解释，否则匹配环节会算错。
+    spec_errors = equipment_spec.validate_specs(doc.get("custom_reli_specs"))
+    if spec_errors:
+        frappe.throw("；".join(spec_errors[:3]))
 
 
 def snapshot(asset):

@@ -1,0 +1,317 @@
+"""Deterministic equipment physical-spec model.
+
+设备物理能力规格 = 「这台设备在某个维度上能做到什么」，与 Laboratory Capability
+（「实验室对外声明能做什么」）分开存：规格是匹配输入，能力是对外承诺。
+
+三条硬规则：
+1. 规格必须能落到 `parameter_dictionary` 的规范键与规范单位，否则不入库——
+   解析不出来的量程宁可不记，也不要变成一笔糊涂账。
+2. 匹配（`covers`）只做区间包含判断，不看文字相似度；缺规格一律不算满足。
+3. `equipment_snapshot` 是执行时证据快照，本模块只提供独立的 `fingerprint()`，
+   绝不改动既有快照结构（旧记录快照不可变，改结构会让历史快照全部对不上）。
+
+本模块不 import frappe，可离线单测（见 tests/test_equipment_spec.py）。
+"""
+import math
+from datetime import date
+
+from . import parameter_dictionary as dictionary
+
+SPEC_RELATIONS = ("range", "max_only", "min_only", "nominal_tolerance", "single_value")
+SPEC_SOURCES = (
+    "manufacturer_datasheet",
+    "calibration_report",
+    "internal_verification",
+    "capability_table",
+    "nameplate",
+    "unknown",
+)
+CALIBRATION_STATUSES = ("valid", "expiring_soon", "expired", "unknown")
+EXPIRING_SOON_DAYS = 30
+
+MATCH_TYPES = ("exact", "probable", "out_of_scope")
+
+
+def _row_get(row, field, default=None):
+    """同时支持 dict 与 Frappe child row 两种取值方式。"""
+    if isinstance(row, dict):
+        return row.get(field, default)
+    return getattr(row, field, default) or default
+
+
+def _number_or_none(value):
+    if value in (None, ""):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(number) or math.isinf(number):
+        return None
+    return number
+
+
+def validate_spec_row(row, label=None):
+    """校验一行设备规格，返回错误文案列表（空列表 = 合法）。"""
+    label = label or "设备规格"
+    errors = []
+
+    key = _row_get(row, "parameter_key")
+    if key not in dictionary.PARAMETERS:
+        errors.append(f"{label}：参数键 {key!r} 不在参数字典中（可用：{', '.join(dictionary.PARAMETER_KEYS)}）。")
+        return errors  # 参数键不合法时后面的单位判断没有意义
+
+    relation = _row_get(row, "relation") or "range"
+    if relation not in SPEC_RELATIONS:
+        errors.append(f"{label}：relation {relation!r} 非法（可用：{', '.join(SPEC_RELATIONS)}）。")
+
+    unit = _row_get(row, "unit")
+    try:
+        unit = dictionary.resolve_unit(unit, key)[0]
+    except ValueError as exc:
+        errors.append(f"{label}：{exc}")
+        return errors
+
+    low = _number_or_none(_row_get(row, "min_value"))
+    high = _number_or_none(_row_get(row, "max_value"))
+    nominal = _number_or_none(_row_get(row, "nominal_value"))
+    tolerance = _number_or_none(_row_get(row, "tolerance"))
+
+    for field, value in (("min_value", _row_get(row, "min_value")),
+                         ("max_value", _row_get(row, "max_value")),
+                         ("nominal_value", _row_get(row, "nominal_value")),
+                         ("tolerance", _row_get(row, "tolerance"))):
+        if value not in (None, "") and _number_or_none(value) is None:
+            errors.append(f"{label}：{field} 不是有效数值（{value!r}）。")
+
+    if relation == "range":
+        if low is None or high is None:
+            errors.append(f"{label}：relation=range 必须同时填下限与上限。")
+        elif low > high:
+            errors.append(f"{label}：下限 {low} 大于上限 {high}。")
+    elif relation == "max_only":
+        if high is None:
+            errors.append(f"{label}：relation=max_only 必须填上限。")
+    elif relation == "min_only":
+        if low is None:
+            errors.append(f"{label}：relation=min_only 必须填下限。")
+    elif relation == "nominal_tolerance":
+        if nominal is None or tolerance is None:
+            errors.append(f"{label}：relation=nominal_tolerance 必须填标称值与容差。")
+        elif tolerance < 0:
+            errors.append(f"{label}：容差不能为负。")
+    elif relation == "single_value" and nominal is None and low is None:
+        errors.append(f"{label}：relation=single_value 必须填标称值。")
+
+    axis = _row_get(row, "axis")
+    if key == "dimension" and axis and axis not in dictionary.DIMENSION_AXES:
+        errors.append(f"{label}：axis {axis!r} 非法（可用：{', '.join(dictionary.DIMENSION_AXES)}）。")
+    elif key != "dimension" and axis:
+        errors.append(f"{label}：只有尺寸（dimension）允许填轴，其余参数 axis 必须留空。")
+
+    source = _row_get(row, "source")
+    if source and source not in SPEC_SOURCES:
+        errors.append(f"{label}：source {source!r} 非法（可用：{', '.join(SPEC_SOURCES)}）。")
+
+    return errors
+
+
+def validate_specs(rows):
+    """校验整张子表：逐行校验 + 同参数同轴不得重复。"""
+    errors = []
+    seen = {}
+    for index, row in enumerate(rows or [], start=1):
+        errors.extend(validate_spec_row(row, label=f"设备规格第 {index} 行"))
+        key = _row_get(row, "parameter_key")
+        axis = _row_get(row, "axis") or ""
+        if key:
+            pair = (key, axis)
+            if pair in seen:
+                first = seen[pair]
+                errors.append(
+                    f"设备规格第 {index} 行：参数 {key}{('/' + axis) if axis else ''} "
+                    f"与第 {first} 行重复，同一维度只允许一条规格。"
+                )
+            else:
+                seen[pair] = index
+    return errors
+
+
+def bounds(row, target_unit=None):
+    """把一行规格换算成 (下限, 上限) 并返回换算后单位；缺边为 None。"""
+    key = _row_get(row, "parameter_key")
+    if key not in dictionary.PARAMETERS:
+        raise ValueError(f"未知参数键：{key!r}")
+    unit = dictionary.resolve_unit(_row_get(row, "unit"), key)[0]
+    target_unit = target_unit or dictionary.PARAMETERS[key]["canonical_unit"]
+
+    def conv(value):
+        number = _number_or_none(value)
+        return None if number is None else dictionary.convert(number, unit, target_unit, key)
+
+    relation = _row_get(row, "relation") or "range"
+    low = _number_or_none(_row_get(row, "min_value"))
+    high = _number_or_none(_row_get(row, "max_value"))
+    nominal = _number_or_none(_row_get(row, "nominal_value"))
+    tolerance = _number_or_none(_row_get(row, "tolerance"))
+
+    if relation == "nominal_tolerance" and nominal is not None and tolerance is not None:
+        low, high = nominal - tolerance, nominal + tolerance
+    elif relation == "single_value" and nominal is not None:
+        low = high = nominal
+
+    return (
+        None if low is None else conv(low),
+        None if high is None else conv(high),
+        target_unit,
+    )
+
+
+def covers(row, requirement, target_unit=None):
+    """判断一条设备规格是否覆盖一项要求。
+
+    requirement: dict(parameter_key, unit, min/max 或 value)
+    返回 (match_type, gaps)，gap 形如 {required, equipment, delta, unit}。
+    """
+    key = _row_get(row, "parameter_key")
+    if key not in dictionary.PARAMETERS:
+        return "out_of_scope", [{"reason": "unknown_parameter", "parameter_key": key}]
+
+    requirement_key = requirement.get("parameter_key")
+    if requirement_key not in dictionary.PARAMETERS:
+        return "out_of_scope", [{"reason": "unknown_parameter", "parameter_key": requirement_key}]
+    if requirement_key != key:
+        # 不同参数之间没有可比性，不能因为数值碰巧落在区间里就判满足
+        return "out_of_scope", [{
+            "reason": "parameter_mismatch",
+            "equipment_parameter": key,
+            "requirement_parameter": requirement_key,
+        }]
+
+    unit = dictionary.resolve_unit(_row_get(row, "unit"), key)[0]
+    target_unit = target_unit or dictionary.PARAMETERS[key]["canonical_unit"]
+    spec_low, spec_high, _ = bounds(row, target_unit)
+
+    req_unit = requirement.get("unit") or unit
+    try:
+        req_unit = dictionary.resolve_unit(req_unit, key)[0]
+    except ValueError as exc:
+        return "out_of_scope", [{"reason": "unknown_unit", "detail": str(exc)}]
+
+    gaps = []
+    has_value = requirement.get("value") not in (None, "")
+    if has_value:
+        value = dictionary.convert(requirement["value"], req_unit, target_unit, key)
+        if spec_low is None and spec_high is None:
+            gaps.append({"reason": "spec_bounds_unknown", "required": value, "unit": target_unit})
+        if spec_low is not None and value < spec_low:
+            gaps.append({"required": value, "equipment": spec_low,
+                         "delta": round(spec_low - value, 6), "unit": target_unit})
+        if spec_high is not None and value > spec_high:
+            gaps.append({"required": value, "equipment": spec_high,
+                         "delta": round(value - spec_high, 6), "unit": target_unit})
+        return ("out_of_scope", gaps) if gaps else ("exact", [])
+
+    req_low = None if requirement.get("min") in (None, "") else dictionary.convert(
+        requirement["min"], req_unit, target_unit, key)
+    req_high = None if requirement.get("max") in (None, "") else dictionary.convert(
+        requirement["max"], req_unit, target_unit, key)
+
+    if req_low is None and req_high is None:
+        return "out_of_scope", [{"reason": "requirement_empty", "parameter_key": key}]
+
+    if req_low is not None:
+        if spec_low is None:
+            gaps.append({"reason": "spec_low_unknown", "required": req_low, "unit": target_unit})
+        elif req_low < spec_low:
+            gaps.append({"required": req_low, "equipment": spec_low,
+                         "delta": round(spec_low - req_low, 6), "unit": target_unit})
+    if req_high is not None:
+        if spec_high is None:
+            gaps.append({"reason": "spec_high_unknown", "required": req_high, "unit": target_unit})
+        elif req_high > spec_high:
+            gaps.append({"required": req_high, "equipment": spec_high,
+                         "delta": round(req_high - spec_high, 6), "unit": target_unit})
+
+    if gaps:
+        return "out_of_scope", gaps
+    return "exact", []
+
+
+def coverage(rows, requirements):
+    """批量匹配：每个要求给 exact / probable / out_of_scope 与缺口。
+
+    缺该参数维度的规格 → probable（不能当作满足）；越界 → out_of_scope。
+    """
+    results = []
+    for requirement in requirements or []:
+        key = requirement.get("parameter_key")
+        candidates = [row for row in (rows or []) if _row_get(row, "parameter_key") == key]
+        if not candidates:
+            results.append({
+                "requirement": requirement,
+                "match_type": "probable",
+                "gaps": [{"reason": "spec_missing", "parameter_key": key}],
+            })
+            continue
+        best = None
+        for row in candidates:
+            match_type, gaps = covers(row, requirement)
+            if match_type == "exact":
+                best = (match_type, gaps)
+                break
+            if best is None or (best[0] == "out_of_scope" and match_type != "out_of_scope"):
+                best = (match_type, gaps)
+        results.append({"requirement": requirement, "match_type": best[0], "gaps": best[1]})
+    return results
+
+
+def calibration_status(valid_until, on_date=None):
+    """校准有效性：valid / expiring_soon（≤30 天）/ expired / unknown。
+
+    只按已填日期判断，不做「校准周期 12 个月」这类推算——基准日缺失时必须是 unknown。
+    """
+    check_date = on_date or date.today()
+    if isinstance(check_date, str):
+        check_date = _parse_date(check_date)
+    if isinstance(valid_until, str):
+        valid_until = _parse_date(valid_until)
+    if not valid_until:
+        return "unknown"
+    remaining = (valid_until - check_date).days
+    if remaining < 0:
+        return "expired"
+    if remaining <= EXPIRING_SOON_DAYS:
+        return "expiring_soon"
+    return "valid"
+
+
+def fingerprint(rows):
+    """规格指纹：给匹配/审核快照引用用，稳定可比（与 equipment_snapshot 无关）。"""
+    import hashlib
+    import json
+
+    normalized = []
+    for row in rows or []:
+        key = _row_get(row, "parameter_key")
+        if key not in dictionary.PARAMETERS:
+            continue
+        low, high, _ = bounds(row, dictionary.PARAMETERS[key]["canonical_unit"])
+        normalized.append({
+            "parameter_key": key,
+            "axis": _row_get(row, "axis") or None,
+            "unit": dictionary.PARAMETERS[key]["canonical_unit"],
+            "min": low,
+            "max": high,
+            "source": _row_get(row, "source") or None,
+        })
+    payload = json.dumps(sorted(normalized, key=lambda r: (r["parameter_key"], r["axis"] or "")),
+                         ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _parse_date(value):
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
