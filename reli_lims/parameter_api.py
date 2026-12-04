@@ -91,7 +91,12 @@ def parse(text, parameter=None):
 
 @frappe.whitelist()
 def equipment_specs(asset):
-    """读一台设备的结构化规格 + 校准有效性 + 指纹（只读，用于匹配与审核留痕）。"""
+    """读一台设备的结构化规格 + 校准有效性 + 指纹（只读，用于匹配与审核留痕）。
+
+    每个 spec 同时带两类值：`unit` / `min_value` / `max_value` 是**录入原值**，
+    `canonical` 是归一后的规范单位与边界（脏行以 `canonical.error` 带出）。
+    跨设备比较、Agent 匹配一律用 `canonical`——原值单位可能是 K 或 mm，直接比会把 K 当 °C。
+    """
     if not isinstance(asset, str) or not asset.strip():
         return {"ok": False, "message": f"asset 必须是设备名（字符串），实际 {type(asset).__name__}"}
     try:
@@ -108,7 +113,15 @@ def equipment_specs(asset):
         # nominal_tolerance / single_value 的边界由 nominal±tolerance 派生（见 canonical），
         # 原样回 min/max 会给出两个跟 relation 无关的 0.0，比置空更容易误导。
         derived = relation in ("nominal_tolerance", "single_value")
+        try:
+            low, high, canonical_unit = equipment_spec.bounds(row)
+            canonical = {"min": low, "max": high, "unit": canonical_unit}
+        except ValueError as exc:
+            canonical = {"error": str(exc)}
         entry = {
+            # canonical 放最前：跨设备/跨 Agent 比较必须用它。上面的 unit/min_value/max_value
+            # 是录入原值（可能是 K 或 mm），直接拿来比会把 K 当 °C 用。
+            "canonical": canonical,
             "parameter_key": row.get("parameter_key"),
             "axis": row.get("axis") or None,
             "relation": relation,
@@ -120,11 +133,6 @@ def equipment_specs(asset):
             "test_condition": row.get("test_condition"),
             "source": row.get("source") or None,
         }
-        try:
-            low, high, canonical_unit = equipment_spec.bounds(row)
-            entry["canonical"] = {"min": low, "max": high, "unit": canonical_unit}
-        except ValueError as exc:
-            entry["canonical"] = {"error": str(exc)}
         specs.append(entry)
     return {
         "ok": True,
@@ -141,8 +149,12 @@ def equipment_specs(asset):
 
 
 def _safe_fingerprint(rows):
-    """指纹只覆盖合法行；算不出来时返回 None 而不是把调用方打成 500。"""
+    """指纹只覆盖合法行；算不出来时返回 None 而不是把调用方打成 500。
+
+    除 `ValueError` 外还要接 `TypeError`：子表行字段可能是 list/dict（子表 API 直传），
+    归一化阶段会抛 unhashable，这类脏行同样只该让指纹缺失，不该 500。
+    """
     try:
         return equipment_spec.fingerprint(rows)
-    except ValueError:
+    except (ValueError, TypeError):
         return None

@@ -705,5 +705,86 @@ class TestSpecDedupeKey(unittest.TestCase):
         self.assertTrue(any("重复" in e for e in equipment_spec.validate_specs(rows)))
 
 
+class TestNonStringSpecFields(unittest.TestCase):
+    """子表行字段是外部输入：list/dict 作键会抛 unhashable，Asset 保存变 500（第 6 轮评审第 1 条）。"""
+
+    def test_validate_specs_reports_instead_of_raising_for_list_key(self):
+        errors = equipment_spec.validate_specs([{"parameter_key": ["temperature"]}])
+        self.assertTrue(any("参数键" in e for e in errors))
+        self.assertFalse(any("unhashable" in e for e in errors))
+
+    def test_validate_specs_reports_instead_of_raising_for_list_axis(self):
+        errors = equipment_spec.validate_specs([{
+            "parameter_key": "dimension", "axis": ["width"], "relation": "range",
+            "unit": "mm", "min_value": 1, "max_value": 2,
+        }])
+        self.assertTrue(any("axis" in e for e in errors))
+
+    def test_covers_reports_unknown_parameter_for_list_key(self):
+        broken = {"parameter_key": ["temperature"], "unit": "°C",
+                  "relation": "range", "min_value": -40, "max_value": 180}
+        match_type, gaps = equipment_spec.covers(broken, {"parameter_key": "temperature", "value": 25})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "unknown_parameter")
+
+    def test_bounds_raises_value_error_not_type_error(self):
+        with self.assertRaises(ValueError):
+            equipment_spec.bounds({"parameter_key": ["temperature"], "unit": "°C"})
+
+    def test_fingerprint_skips_non_string_key(self):
+        # 脏行不参与指纹，但不能让整份指纹算不出来
+        self.assertTrue(equipment_spec.fingerprint([{"parameter_key": ["temperature"]}]))
+
+
+class TestBoundsRangeGuard(unittest.TestCase):
+    """bounds() 必须自己守住 range 合法性：子表行可以绕过父文档 validate（第 6 轮评审第 2 条）。"""
+
+    def test_zero_range_is_spec_invalid_not_exact(self):
+        zero = row(min_value=0, max_value=0)
+        match_type, gaps = equipment_spec.covers(zero, {"parameter_key": "temperature", "value": 0})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "spec_invalid")
+
+    def test_missing_bounds_is_spec_invalid_not_probable(self):
+        empty = row(min_value=None, max_value=None)
+        match_type, gaps = equipment_spec.covers(empty, {"parameter_key": "temperature", "value": 25})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "spec_invalid")
+
+    def test_reversed_range_is_spec_invalid(self):
+        reversed_row = row(min_value=180, max_value=-40)
+        self.assertEqual(equipment_spec.covers(reversed_row, {"parameter_key": "temperature", "value": 25})[0],
+                         "out_of_scope")
+
+
+class TestNonFiniteRequirement(unittest.TestCase):
+    """nan / inf 能通过 float()，但必须在需求侧拦掉（第 6 轮评审第 3 条）。"""
+
+    def test_non_finite_value_is_requirement_invalid(self):
+        for raw in (float("nan"), float("inf"), float("-inf"), "1e309"):
+            match_type, gaps = equipment_spec.covers(
+                row(), {"parameter_key": "temperature", "value": raw})
+            self.assertEqual(match_type, "out_of_scope", raw)
+            self.assertEqual(gaps[0]["reason"], "requirement_invalid", raw)
+
+    def test_non_finite_min_is_requirement_invalid(self):
+        match_type, gaps = equipment_spec.covers(
+            row(), {"parameter_key": "temperature", "min": float("-inf")})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "requirement_invalid")
+
+    def test_coverage_does_not_misattribute_as_spec_invalid(self):
+        # 需求脏不能被记成「设备规格脏」，否则 #37 会按错误的归因去修设备数据
+        results = equipment_spec.coverage([row()], [{"parameter_key": "temperature", "value": float("nan")}])
+        self.assertEqual(results[0]["gaps"][0]["reason"], "requirement_invalid")
+
+    def test_value_and_interval_together_is_rejected(self):
+        # 同时给点值和区间时静默优先 value，会让调用方以为区间生效
+        match_type, gaps = equipment_spec.covers(
+            row(), {"parameter_key": "temperature", "value": 25, "min": -70})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["reason"], "requirement_invalid")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@
 这些用例离线跑（用最小的假 frappe 模块），覆盖三类此前会打成 500 的入参：
 歧义单位、非字符串参数、无键解析。
 """
+import importlib
 import sys
 import types
 import unittest
@@ -39,6 +40,14 @@ def tearDownModule():
         sys.modules.pop("frappe", None)
     else:
         sys.modules["frappe"] = _previous_frappe
+    # 模块级 `import frappe` 已经把假模块绑到 parameter_api.frappe 上，只恢复 sys.modules
+    # 不够——后续测试经 parameter_api 调用仍会拿到假 get_doc（静默返回 None）。
+    try:
+        importlib.reload(parameter_api)
+    except ImportError:
+        # 离线环境本来没有 frappe，没法 reload 成真的；置 None 比留假对象诚实：
+        # 后续误用会立刻 AttributeError，而不是被假模块掩盖。
+        parameter_api.frappe = None
 
 
 class TestConvertValueContract(unittest.TestCase):

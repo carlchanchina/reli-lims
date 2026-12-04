@@ -62,7 +62,9 @@ def validate_spec_row(row, label=None):
     errors = []
 
     key = _row_get(row, "parameter_key")
-    if key not in dictionary.PARAMETERS:
+    # 子表行同样来自外部输入：JSON 里传 ["temperature"] 时 `in dict` 会抛
+    # TypeError: unhashable type，Asset 保存从「红条校验」变成 500。
+    if not isinstance(key, str) or key not in dictionary.PARAMETERS:
         errors.append(f"{label}：参数键 {key!r} 不在参数字典中（可用：{', '.join(dictionary.PARAMETER_KEYS)}）。")
         return errors  # 参数键不合法时后面的单位判断没有意义
 
@@ -139,6 +141,12 @@ def validate_specs(rows):
         errors.extend(validate_spec_row(row, label=f"设备规格第 {index} 行"))
         key = _row_get(row, "parameter_key")
         axis = _row_get(row, "axis") or ""
+        # 非字符串进下面的 tuple 键同样会抛 unhashable（逐行校验已经报过错，这里是兜底）：
+        # 归一成空串后这两行的重复检查直接跳过，不会把「已报错的行」变成 500。
+        if not isinstance(key, str):
+            key = ""
+        if not isinstance(axis, str):
+            axis = ""
         # test_condition 进唯一键：同一量程在空载与满载下是两条能力，fingerprint() 也按条件区分，
         # 只用 (参数, 轴) 去重会让用户没法保存第二种条件下的规格。
         # source 不进键：同一能力在说明书与铭牌上都写了，应当合并成一行而不是存两行。
@@ -160,7 +168,8 @@ def validate_specs(rows):
 def bounds(row, target_unit=None):
     """把一行规格换算成 (下限, 上限) 并返回换算后单位；缺边为 None。"""
     key = _row_get(row, "parameter_key")
-    if key not in dictionary.PARAMETERS:
+    # 非字符串键不能让 `in` 抛 TypeError 变成 500，统一按「参数键非法」处理
+    if not isinstance(key, str) or key not in dictionary.PARAMETERS:
         raise ValueError(f"未知参数键：{key!r}")
     unit = dictionary.resolve_unit(_row_get(row, "unit"), key)[0]
     target_unit = target_unit or dictionary.PARAMETERS[key]["canonical_unit"]
@@ -194,6 +203,15 @@ def bounds(row, target_unit=None):
         if nominal is None:
             raise ValueError("relation=single_value 必须填标称值，不能用下限代替")
         low = high = nominal
+    else:
+        # relation 缺省或 range：必须是真区间。validate_spec_row() 会拒绝缺边与 0–0，
+        # 但那只挂在父 Asset 的 validate 上——直接改子表行（子表 API / 导入 / 手工 DB）
+        # 可以绕过去，而 covers() / coverage() / equipment_specs() 直接读这些行：
+        # 整行空着落库的 0–0 会让 0 值需求判 exact，双边为空会判 probable。
+        if low is None or high is None:
+            raise ValueError("relation=range 必须同时填下限与上限")
+        if low >= high:
+            raise ValueError(f"range 下限 {low} 不能大于等于上限 {high}（点值请用 single_value）")
 
     return (
         None if low is None else conv(low),
@@ -251,9 +269,19 @@ def requirement_error(requirement):
         except (TypeError, ValueError):
             return {"reason": "requirement_invalid",
                     "detail": f"{field}={raw!r} 不是有效数值"}
+        if not math.isfinite(numbers[field]):
+            # nan / inf / "1e309" 都能通过 float()，但后续 convert() 会拒绝非有限数并抛
+            # ValueError：covers() 直接 500，coverage() 还会把这个异常误记成 spec_invalid
+            # （把「需求脏」归因成「设备规格脏」）。在需求侧就拦掉。
+            return {"reason": "requirement_invalid",
+                    "detail": f"{field}={raw!r} 不是有限数值"}
     if "min" in numbers and "max" in numbers and numbers["min"] > numbers["max"]:
         return {"reason": "requirement_invalid",
                 "detail": f"min {numbers['min']} 大于 max {numbers['max']}（空区间）"}
+    if "value" in numbers and ("min" in numbers or "max" in numbers):
+        # 同时给点值和区间时无法判断以哪个为准，静默优先 value 会让调用方以为区间生效
+        return {"reason": "requirement_invalid",
+                "detail": "value 与 min/max 不能同时给出，请只表达一种需求"}
     return None
 
 
@@ -264,7 +292,7 @@ def covers(row, requirement, target_unit=None):
     返回 (match_type, gaps)，gap 形如 {required, equipment, delta, unit}。
     """
     key = _row_get(row, "parameter_key")
-    if key not in dictionary.PARAMETERS:
+    if not isinstance(key, str) or key not in dictionary.PARAMETERS:
         return "out_of_scope", [{"reason": "unknown_parameter", "parameter_key": key}]
 
     invalid = requirement_error(requirement)
@@ -509,7 +537,7 @@ def fingerprint(rows):
     normalized = []
     for row in rows or []:
         key = _row_get(row, "parameter_key")
-        if key not in dictionary.PARAMETERS:
+        if not isinstance(key, str) or key not in dictionary.PARAMETERS:
             continue
         try:
             low, high, _ = bounds(row, dictionary.PARAMETERS[key]["canonical_unit"])
@@ -518,9 +546,12 @@ def fingerprint(rows):
             # 这里容忍历史/导入脏数据，避免整份指纹算不出来。
             continue
         low, high = _clean_number(low), _clean_number(high)
+        axis = _row_get(row, "axis")
+        # 非字符串轴进不去枚举校验，但也不该让指纹带上一个 list 值
+        axis = axis if isinstance(axis, str) and axis else None
         normalized.append({
             "parameter_key": key,
-            "axis": _row_get(row, "axis") or None,
+            "axis": axis,
             "unit": dictionary.PARAMETERS[key]["canonical_unit"],
             "min": low,
             "max": high,
