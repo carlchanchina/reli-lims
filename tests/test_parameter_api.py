@@ -26,7 +26,7 @@ def _install_fake_frappe():
 
 
 _previous_frappe = _install_fake_frappe()
-from reli_lims import parameter_api  # noqa: E402
+from reli_lims import parameter_api
 
 
 def tearDownModule():

@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reli_lims import equipment_spec  # noqa: E402
+from reli_lims import equipment_spec
 
 
 def row(**values):
