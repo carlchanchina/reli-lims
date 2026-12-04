@@ -63,8 +63,11 @@ def parse(text):
 @frappe.whitelist()
 def equipment_specs(asset):
     """读一台设备的结构化规格 + 校准有效性 + 指纹（只读，用于匹配与审核留痕）。"""
-    doc = frappe.get_doc("Asset", asset)
-    doc.check_permission("read")
+    try:
+        doc = frappe.get_doc("Asset", asset)
+        doc.check_permission("read")
+    except frappe.DoesNotExistError:
+        return {"ok": False, "message": f"设备不存在：{asset}"}
     rows = doc.get("custom_reli_specs") or []
     specs = []
     for row in rows:
@@ -95,6 +98,14 @@ def equipment_specs(asset):
         "calibration_until": str(doc.get("custom_reli_calibration_until") or "") or None,
         "calibration_status": equipment_spec.calibration_status(doc.get("custom_reli_calibration_until")),
         "specs": specs,
-        "spec_fingerprint": equipment_spec.fingerprint(rows),
+        "spec_fingerprint": _safe_fingerprint(rows),
         "dictionary_version": parameter_dictionary.DICTIONARY_VERSION,
     }
+
+
+def _safe_fingerprint(rows):
+    """指纹只覆盖合法行；算不出来时返回 None 而不是把调用方打成 500。"""
+    try:
+        return equipment_spec.fingerprint(rows)
+    except ValueError:
+        return None

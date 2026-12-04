@@ -39,6 +39,15 @@ class TestReferenceErrors(unittest.TestCase):
         })
         self.assertTrue(any("sha256" in e for e in errors))
 
+    def test_short_hash_is_rejected(self):
+        # 32 位是 MD5，契约写的是 sha256，不能放行
+        errors = reference.reference_errors({
+            "interpretation_document": "WD-IN-2026-0361",
+            "interpretation_version": "AV-STD-0361-v2",
+            "interpretation_hash": "a" * 32,
+        })
+        self.assertTrue(any("64 位" in e for e in errors))
+
     def test_whitespace_inside_values_is_rejected(self):
         errors = reference.reference_errors({
             "interpretation_document": "WD-IN 2026 0361",

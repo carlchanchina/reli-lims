@@ -238,10 +238,19 @@ def covers(row, requirement, target_unit=None):
     return "exact", []
 
 
+def _gap_score(gaps):
+    """候选设备的缺口严重度：取最大缺口；无可比数值（如缺规格）视为无穷大。"""
+    deltas = [gap["delta"] for gap in gaps if isinstance(gap.get("delta"), (int, float))]
+    return max(deltas) if deltas else float("inf")
+
+
 def coverage(rows, requirements):
     """批量匹配：每个要求给 exact / probable / out_of_scope 与缺口。
 
     缺该参数维度的规格 → probable（不能当作满足）；越界 → out_of_scope。
+    多个候选都不满足时，返回缺口最小的那台（差 5 °C 不该被差 120 °C 的设备顶掉答案）。
+    注意：本函数只比数值区间，**不校验 test_condition**（空载/负载、环境温度等适用条件），
+    适用条件必须由人工复核；结果里带出所选设备的 test_condition 供审核参考。
     """
     results = []
     for requirement in requirements or []:
@@ -252,17 +261,26 @@ def coverage(rows, requirements):
                 "requirement": requirement,
                 "match_type": "probable",
                 "gaps": [{"reason": "spec_missing", "parameter_key": key}],
+                "equipment_ref": None,
+                "test_condition": None,
             })
             continue
-        best = None
+        best, best_score, best_row = None, None, None
         for row in candidates:
             match_type, gaps = covers(row, requirement)
             if match_type == "exact":
-                best = (match_type, gaps)
+                best, best_row = (match_type, gaps), row
                 break
-            if best is None or (best[0] == "out_of_scope" and match_type != "out_of_scope"):
-                best = (match_type, gaps)
-        results.append({"requirement": requirement, "match_type": best[0], "gaps": best[1]})
+            score = _gap_score(gaps)
+            if best is None or score < best_score:
+                best, best_score, best_row = (match_type, gaps), score, row
+        results.append({
+            "requirement": requirement,
+            "match_type": best[0],
+            "gaps": best[1],
+            "equipment_ref": _row_get(best_row, "equipment_ref") or _row_get(best_row, "name"),
+            "test_condition": _row_get(best_row, "test_condition"),
+        })
     return results
 
 
@@ -296,7 +314,13 @@ def fingerprint(rows):
         key = _row_get(row, "parameter_key")
         if key not in dictionary.PARAMETERS:
             continue
-        low, high, _ = bounds(row, dictionary.PARAMETERS[key]["canonical_unit"])
+        try:
+            low, high, _ = bounds(row, dictionary.PARAMETERS[key]["canonical_unit"])
+        except ValueError:
+            # 非法行（单位不属于该参数等）不参与指纹；入库前 validate_specs 已经拦一道，
+            # 这里容忍历史/导入脏数据，避免整份指纹算不出来。
+            continue
+        low, high = _clean_number(low), _clean_number(high)
         normalized.append({
             "parameter_key": key,
             "axis": _row_get(row, "axis") or None,
@@ -308,6 +332,13 @@ def fingerprint(rows):
     payload = json.dumps(sorted(normalized, key=lambda r: (r["parameter_key"], r["axis"] or "")),
                          ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _clean_number(value):
+    """去掉 -0.0 这类浮点噪声：-0.0 与 0.0 在 JSON 里序列化不同，会让指纹对不上。"""
+    if value is None:
+        return None
+    return 0.0 if value == 0 else value
 
 
 def _parse_date(value):

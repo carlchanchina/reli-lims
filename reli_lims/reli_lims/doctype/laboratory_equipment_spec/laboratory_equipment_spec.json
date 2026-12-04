@@ -80,7 +80,7 @@
       "fieldtype": "Data",
       "reqd": 1,
       "in_list_view": 1,
-      "description": "必须属于该参数的合法单位，如 temperature 用 °C / K / °F。换算由服务端确定性完成。"
+      "description": "必须属于该参数的合法单位，如 temperature 用 °C / K / °F，由服务端确定性换算。载荷参数下 kg / t 按 kgf（力）换算（1 kg = 9.80665 N），不表示质量。"
     },
     {
       "fieldname": "test_condition",

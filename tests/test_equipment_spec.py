@@ -1,6 +1,8 @@
 """设备物理规格校验与匹配的离线单测（不依赖 Frappe 运行时）。"""
+import json
 import unittest
 from datetime import date, timedelta
+from pathlib import Path
 
 from reli_lims import equipment_spec
 
@@ -146,6 +148,30 @@ class TestCoverage(unittest.TestCase):
         self.assertEqual(results[0]["match_type"], "exact")
 
 
+class TestCoverageSelection(unittest.TestCase):
+    def test_smallest_gap_candidate_is_reported(self):
+        rows = [
+            row(name="EQ-0001", min_value=-40, max_value=100),
+            row(name="EQ-0002", min_value=-40, max_value=175),
+        ]
+        results = equipment_spec.coverage(
+            rows, [{"parameter_key": "temperature", "value": 180, "unit": "°C"}])
+        self.assertEqual(results[0]["match_type"], "out_of_scope")
+        self.assertEqual(results[0]["equipment_ref"], "EQ-0002")
+        self.assertEqual(results[0]["gaps"][0]["delta"], 5.0)
+
+    def test_condition_is_carried_out_for_human_review(self):
+        results = equipment_spec.coverage(
+            [row(test_condition="空载，25 °C")],
+            [{"parameter_key": "temperature", "value": 85, "unit": "°C"}])
+        self.assertEqual(results[0]["test_condition"], "空载，25 °C")
+
+    def test_missing_spec_has_no_equipment_ref(self):
+        results = equipment_spec.coverage(
+            [row()], [{"parameter_key": "load", "value": 500, "unit": "N"}])
+        self.assertIsNone(results[0]["equipment_ref"])
+
+
 class TestCalibrationStatus(unittest.TestCase):
     def test_boundaries(self):
         today = date(2026, 12, 4)
@@ -181,6 +207,49 @@ class TestFingerprint(unittest.TestCase):
             equipment_spec.fingerprint([row()]),
             equipment_spec.fingerprint([row(unit="K", min_value=233.15, max_value=453.15)]),
         )
+
+    def test_zero_lower_bound_does_not_leak_minus_zero(self):
+        # 0 °C 与 273.15 K 换算后是 0.0 而不是 -0.0，二者指纹必须相同
+        celsius = row(min_value=0, max_value=100)
+        kelvin = row(unit="K", min_value=273.15, max_value=373.15)
+        self.assertEqual(equipment_spec.fingerprint([celsius]),
+                         equipment_spec.fingerprint([kelvin]))
+        self.assertEqual(equipment_spec.bounds(celsius)[0], 0.0)
+
+    def test_invalid_rows_are_skipped_instead_of_raising(self):
+        broken = row(unit="%RH")  # 温度参数配湿度单位
+        self.assertTrue(equipment_spec.fingerprint([broken]))
+        self.assertEqual(
+            equipment_spec.fingerprint([broken, row()]),
+            equipment_spec.fingerprint([row()]),
+        )
+
+
+class TestDocTypeOptionsParity(unittest.TestCase):
+    """DocType 的 Select 选项是手抄的，必须和参数字典/规格常量对齐，否则 UI 存得进、匹配算不出。"""
+
+    def setUp(self):
+        path = (Path(__file__).resolve().parent.parent / "reli_lims" / "reli_lims" / "doctype"
+                / "laboratory_equipment_spec" / "laboratory_equipment_spec.json")
+        self.doc = json.loads(path.read_text(encoding="utf-8"))
+        self.fields = {f["fieldname"]: f for f in self.doc["fields"]}
+
+    def options(self, fieldname):
+        return [opt for opt in (self.fields[fieldname].get("options") or "").split("\n") if opt]
+
+    def test_parameter_key_options(self):
+        from reli_lims import parameter_dictionary
+
+        self.assertEqual(self.options("parameter_key"), list(parameter_dictionary.PARAMETER_KEYS))
+
+    def test_axis_options(self):
+        from reli_lims import parameter_dictionary
+
+        self.assertEqual(self.options("axis"), list(parameter_dictionary.DIMENSION_AXES))
+
+    def test_relation_and_source_options(self):
+        self.assertEqual(self.options("relation"), list(equipment_spec.SPEC_RELATIONS))
+        self.assertEqual(self.options("source"), list(equipment_spec.SPEC_SOURCES))
 
 
 if __name__ == "__main__":

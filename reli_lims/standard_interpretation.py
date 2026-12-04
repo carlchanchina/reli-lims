@@ -6,14 +6,22 @@
 
 1. 校验指针要么全空、要么三项齐全（document / version / hash），半截指针比没有更危险；
 2. 校验 hash 形态（sha256 十六进制），挡住手填 `v2` `latest` 这类值；
-3. 提供唯一写入入口 `attach_reference()`，供 Bridge/文档系统回写，且在指针变化时留日志。
+3. 提供受控写入入口 `attach_reference()` / `detach_reference()`，供 Bridge/文档系统回写，
+   且在指针变化时留日志；表单侧手改会被 `validate_reference` 拒绝（read_only 只是界面属性，
+   挡不住 `frappe.client.set_value`，所以真正的闸门在 validate 里）。
 
 严禁在此模块复制结构化 JSON 正文——那会造成第二份权威副本。
+
+服务账号：`attach_reference()` 由文档系统 Bridge 以受限服务账号（非 Administrator）调用，
+权限检查沿用 `doc.check_permission("write")`，不要改成 ignore_permissions。
 """
 import re
 
-HASH_RE = re.compile(r"^[0-9a-f]{32,64}$")
+# 契约是 approved_payload_hash = sha256，只收 64 位；32 位（MD5）会让“摘要不变”的承诺失效。
+HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 REFERENCE_FIELDS = ("interpretation_document", "interpretation_version", "interpretation_hash")
+# 只有受控写入入口能改指针；Desk 手改会被 validate 拦下。
+WRITE_FLAG = "reli_interpretation_reference_write"
 
 
 def reference_errors(values):
@@ -32,7 +40,7 @@ def reference_errors(values):
 
     errors = []
     if not HASH_RE.match(digest.lower()):
-        errors.append("解读内容摘要必须是 sha256 十六进制（32-64 位小写十六进制字符串）。")
+        errors.append("解读内容摘要必须是 64 位小写十六进制 sha256。")
     if any(ch.isspace() for ch in document + version + digest):
         errors.append("标准解读引用字段不允许包含空白字符。")
     return errors
@@ -55,6 +63,21 @@ def validate_reference(doc):
         import frappe
 
         frappe.throw("；".join(errors))
+
+    import frappe
+
+    previous = doc.get_doc_before_save() if hasattr(doc, "get_doc_before_save") else None
+    if not previous or frappe.flags.get(WRITE_FLAG):
+        return
+    changed = [
+        name for name in REFERENCE_FIELDS
+        if (previous.get(name) or "") != (doc.get(name) or "")
+    ]
+    if changed:
+        frappe.throw(
+            "标准解读引用只能由文档系统回写（attach_reference），不能手工修改："
+            + "、".join(changed)
+        )
 
 
 def attach_reference(standard, document_id, approved_version_name, approved_payload_hash):
@@ -81,7 +104,30 @@ def attach_reference(standard, document_id, approved_version_name, approved_payl
         return values
     for name in REFERENCE_FIELDS:
         doc.set(name, values[name])
-    doc.save()
+    frappe.flags[WRITE_FLAG] = True
+    try:
+        doc.save()
+    finally:
+        frappe.flags.pop(WRITE_FLAG, None)
     doc.add_comment("Info", f'标准解读版本引用更新：{values["interpretation_version"]} / '
                            f'{values["interpretation_hash"][:12]}')
     return values
+
+
+def detach_reference(standard):
+    """清空指针（标准换版或解读作废时用，同样只能走服务端）。"""
+    import frappe
+
+    doc = frappe.get_doc("Test Standard", standard)
+    doc.check_permission("write")
+    if not any(doc.get(name) for name in REFERENCE_FIELDS):
+        return
+    previous_version = doc.get("interpretation_version")
+    for name in REFERENCE_FIELDS:
+        doc.set(name, "")
+    frappe.flags[WRITE_FLAG] = True
+    try:
+        doc.save()
+    finally:
+        frappe.flags.pop(WRITE_FLAG, None)
+    doc.add_comment("Info", f"标准解读引用已解绑（原版本 {previous_version}）")
