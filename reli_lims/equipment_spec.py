@@ -143,7 +143,11 @@ def validate_spec_row(row, label=None):
 
 
 def validate_specs(rows):
-    """校验整张子表：逐行校验 + 同参数同轴不得重复。"""
+    """校验整张子表：逐行校验 + 同参数同轴同试验条件不得重复。
+
+    唯一键是 (parameter_key, axis, test_condition)：同一量程在空载与满载下是两条能力，
+    只按 (参数, 轴) 去重会让用户没法保存第二种条件下的规格。
+    """
     errors = []
     seen = {}
     for index, row in enumerate(rows or [], start=1):

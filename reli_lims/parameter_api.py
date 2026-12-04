@@ -154,8 +154,10 @@ def equipment_specs(asset=None):
 
 
 def _safe_fingerprint(rows):
-    """指纹只覆盖合法行；算不出来时返回 None 而不是把调用方打成 500。
+    """指纹算不出来时返回 None，而不是把调用方打成 500。
 
+    脏行不是被忽略，而是在指纹里留 `{"invalid": ...}` 占位——否则「整表脏」与
+    「完全没有规格」会算出同一个指纹，审核留痕看不出设备规格被改坏。
     除 `ValueError` 外还要接 `TypeError`：子表行字段可能是 list/dict（子表 API 直传），
     归一化阶段会抛 unhashable，这类脏行同样只该让指纹缺失，不该 500。
     """

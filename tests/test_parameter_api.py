@@ -31,8 +31,26 @@ def _install_fake_frappe():
     return previous
 
 
-_previous_frappe = _install_fake_frappe()
-from reli_lims import parameter_api
+parameter_api = None
+_previous_frappe = None
+
+
+def setUpModule():
+    """假 frappe 在**开始跑本模块时**才装。
+
+    `unittest discover` 是先导入全部测试模块再逐个执行；若在 import 期装，从那一刻起
+    所有模块看到的 sys.modules["frappe"] 都是假的（本模块按文件名字母序偏前，
+    test_standard_interpretation 等都会被波及）。放到这里，影响面就只剩本模块用例。
+    """
+    global parameter_api, _previous_frappe
+    _previous_frappe = _install_fake_frappe()
+    module = sys.modules.get("reli_lims.parameter_api")
+    if module is None:
+        from reli_lims import parameter_api as module
+    # 复用别人已导入的实例时，同步它的 frappe 全局，否则测试改的是 sys.modules 里的
+    # 假模块、调用却走另一个对象（第 7 轮踩过）。
+    module.frappe = sys.modules["frappe"]
+    parameter_api = module
 
 
 def tearDownModule():
