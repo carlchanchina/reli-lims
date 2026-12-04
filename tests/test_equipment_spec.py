@@ -253,11 +253,48 @@ class TestOneSidedBounds(unittest.TestCase):
             equipment_spec.fingerprint([row(min_value=0, max_value=5)]),
         )
 
-    def test_irrelevant_side_must_be_left_blank(self):
-        self.assertTrue(any("不要填下限" in e for e in equipment_spec.validate_spec_row(
-            row(relation="max_only", min_value=0, max_value=85))))
-        self.assertTrue(any("不要填上限" in e for e in equipment_spec.validate_spec_row(
-            row(parameter_key="load", unit="N", relation="min_only", min_value=500, max_value=0))))
+    def test_stored_zero_on_irrelevant_side_still_passes_validation(self):
+        # Frappe 的 Float 列 NOT NULL DEFAULT 0：单边规格第一次保存后，另一侧读回就是 0.0。
+        # 校验器如果要求「另一侧必空」，这类设备第二次保存 Asset 就会被自己锁死。
+        self.assertEqual(equipment_spec.validate_spec_row(
+            row(relation="max_only", min_value=0, max_value=85)), [])
+        self.assertEqual(equipment_spec.validate_spec_row(
+            row(parameter_key="load", unit="N", relation="min_only", min_value=500, max_value=0)), [])
+
+
+class TestOneSidedAgainstRangeRequirement(unittest.TestCase):
+    """未知的一侧不等于「不满足」：单边规格遇区间需求应 probable，只有算得出 delta 才 out_of_scope。"""
+
+    def test_max_only_vs_range_is_probable(self):
+        row_ = row(relation="max_only", min_value=0, max_value=85)
+        match_type, gaps = equipment_spec.covers(
+            row_, {"parameter_key": "temperature", "min": 0, "max": 50, "unit": "°C"})
+        self.assertEqual(match_type, "probable")
+        self.assertEqual(gaps[0]["reason"], "spec_low_unknown")
+
+    def test_min_only_vs_range_is_probable(self):
+        row_ = row(parameter_key="load", unit="N", relation="min_only", min_value=500, max_value=0)
+        match_type, gaps = equipment_spec.covers(
+            row_, {"parameter_key": "load", "min": 600, "max": 700, "unit": "N"})
+        self.assertEqual(match_type, "probable")
+        self.assertEqual(gaps[0]["reason"], "spec_high_unknown")
+
+    def test_one_sided_still_out_of_scope_when_numeric_gap(self):
+        row_ = row(relation="max_only", min_value=0, max_value=85)
+        match_type, gaps = equipment_spec.covers(
+            row_, {"parameter_key": "temperature", "min": 0, "max": 120, "unit": "°C"})
+        self.assertEqual(match_type, "out_of_scope")
+        self.assertEqual(gaps[0]["delta"], 35.0)
+
+    def test_probable_candidate_beats_out_of_scope_candidate(self):
+        rows = [
+            row(name="EQ-B", relation="range", min_value=200, max_value=250),
+            row(name="EQ-A", relation="max_only", min_value=0, max_value=85),
+        ]
+        results = equipment_spec.coverage(
+            rows, [{"parameter_key": "temperature", "min": 0, "max": 50, "unit": "°C"}])
+        self.assertEqual(results[0]["match_type"], "probable")
+        self.assertEqual(results[0]["equipment_ref"], "EQ-A")
 
 
 class TestDimensionAxis(unittest.TestCase):
@@ -279,6 +316,19 @@ class TestDimensionAxis(unittest.TestCase):
             self.dimension_row("width"), {"parameter_key": "dimension", "axis": "width",
                                           "value": 600, "unit": "mm"})
         self.assertEqual(match_type, "exact")
+
+    def test_dimension_requires_axis(self):
+        errors = equipment_spec.validate_spec_row(
+            row(parameter_key="dimension", unit="mm", relation="nominal_tolerance",
+                min_value=None, max_value=None, nominal_value=600, tolerance=5, axis=None))
+        self.assertTrue(any("必须指定方向" in e for e in errors))
+
+    def test_requirement_without_axis_is_only_probable(self):
+        # 需求没说宽/高/深，就不能拿 width 的规格判 exact
+        match_type, gaps = equipment_spec.covers(
+            self.dimension_row("width"), {"parameter_key": "dimension", "value": 600, "unit": "mm"})
+        self.assertEqual(match_type, "probable")
+        self.assertEqual(gaps[0]["reason"], "requirement_axis_unspecified")
 
     def test_coverage_filters_candidates_by_axis(self):
         rows = [self.dimension_row("height", nominal=600), self.dimension_row("width", nominal=600)]

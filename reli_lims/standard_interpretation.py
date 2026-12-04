@@ -99,7 +99,8 @@ def attach_reference(standard, document_id, approved_version_name, approved_payl
     """
     import frappe
 
-    doc = frappe.get_doc("Test Standard", standard)
+    # for_update：Bridge 可能并发回调同一份标准，不加锁会变成后写覆盖先写。
+    doc = frappe.get_doc("Test Standard", standard, for_update=True)
     doc.check_permission("write")
     values = normalize({
         "interpretation_document": document_id,
@@ -109,6 +110,10 @@ def attach_reference(standard, document_id, approved_version_name, approved_payl
     errors = reference_errors(values)
     if errors:
         frappe.throw("；".join(errors))
+    if not any(values[name] for name in REFERENCE_FIELDS):
+        # 三项全空在 reference_errors 里是合法的，但那是「解绑」不是「挂载」：
+        # 允许 attach 传空会绕过 detach 的语义（还留一条空版本 Comment）。
+        frappe.throw("attach_reference 不接受空指针；要清空请调用 detach_reference。")
 
     before = {name: doc.get(name) for name in REFERENCE_FIELDS}
     if before == values:
@@ -138,6 +143,7 @@ def detach_reference(standard):
     if not any(doc.get(name) for name in REFERENCE_FIELDS):
         return
     previous_version = doc.get("interpretation_version")
+    doc.add_comment("Info", f"标准解读引用已解绑（原版本 {previous_version}）")
     for name in REFERENCE_FIELDS:
         doc.set(name, "")
     frappe.flags[WRITE_FLAG] = True
@@ -145,4 +151,3 @@ def detach_reference(standard):
         doc.save()
     finally:
         frappe.flags.pop(WRITE_FLAG, None)
-    doc.add_comment("Info", f"标准解读引用已解绑（原版本 {previous_version}）")

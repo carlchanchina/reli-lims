@@ -13,7 +13,7 @@
 本模块不 import frappe，可离线单测（见 tests/test_equipment_spec.py）。
 """
 import math
-from datetime import date
+from datetime import date, datetime
 
 from . import parameter_dictionary as dictionary
 
@@ -95,14 +95,9 @@ def validate_spec_row(row, label=None):
     elif relation == "max_only":
         if high is None:
             errors.append(f"{label}：relation=max_only 必须填上限。")
-        if low is not None:
-            # 这一侧落库后必然是 0，无法区分「没填」与「填了 0」，所以入库前就要求留空。
-            errors.append(f"{label}：relation=max_only 不要填下限（该列落库后恒为 0，会被误读）。")
     elif relation == "min_only":
         if low is None:
             errors.append(f"{label}：relation=min_only 必须填下限。")
-        if high is not None:
-            errors.append(f"{label}：relation=min_only 不要填上限（该列落库后恒为 0，会被误读）。")
     elif relation == "nominal_tolerance":
         if nominal is None or tolerance is None:
             errors.append(f"{label}：relation=nominal_tolerance 必须填标称值与容差。")
@@ -114,7 +109,10 @@ def validate_spec_row(row, label=None):
         errors.append(f"{label}：relation=single_value 必须填标称值（不接受只填下限）。")
 
     axis = _row_get(row, "axis")
-    if key == "dimension" and axis and axis not in dictionary.DIMENSION_AXES:
+    if key == "dimension" and not axis:
+        # 尺寸没有轴等于没写规格：宽/高/深不可互换，落库后也无法补救
+        errors.append(f"{label}：尺寸（dimension）必须指定方向（{'/'.join(dictionary.DIMENSION_AXES)}）。")
+    elif key == "dimension" and axis and axis not in dictionary.DIMENSION_AXES:
         errors.append(f"{label}：axis {axis!r} 非法（可用：{', '.join(dictionary.DIMENSION_AXES)}）。")
     elif key != "dimension" and axis:
         errors.append(f"{label}：只有尺寸（dimension）允许填轴，其余参数 axis 必须留空。")
@@ -210,6 +208,11 @@ def covers(row, requirement, target_unit=None):
 
     spec_axis = _row_get(row, "axis")
     req_axis = requirement.get("axis")
+    if key == "dimension" and spec_axis and not req_axis:
+        return "probable", [{
+            "reason": "requirement_axis_unspecified",
+            "equipment_axis": spec_axis,
+        }]
     if key == "dimension" and spec_axis and req_axis and spec_axis != req_axis:
         # 宽/高/深是三个不同维度，数值碰巧包含也不代表能做这个方向
         return "out_of_scope", [{
@@ -261,26 +264,38 @@ def covers(row, requirement, target_unit=None):
     if req_low is None and req_high is None:
         return "out_of_scope", [{"reason": "requirement_empty", "parameter_key": key}]
 
+    # 「未知的一侧」不等于「不满足」：只有真的算得出数值缺口才是越界，
+    # 缺声明的那一侧只降级成 probable（与单点需求分支的语义保持一致）。
+    unknown = []
     if req_low is not None:
         if spec_low is None:
-            gaps.append({"reason": "spec_low_unknown", "required": req_low, "unit": target_unit})
+            unknown.append({"reason": "spec_low_unknown", "required": req_low, "unit": target_unit})
         elif req_low < spec_low:
             gaps.append({"required": req_low, "equipment": spec_low,
                          "delta": round(spec_low - req_low, 6), "unit": target_unit})
     if req_high is not None:
         if spec_high is None:
-            gaps.append({"reason": "spec_high_unknown", "required": req_high, "unit": target_unit})
+            unknown.append({"reason": "spec_high_unknown", "required": req_high, "unit": target_unit})
         elif req_high > spec_high:
             gaps.append({"required": req_high, "equipment": spec_high,
                          "delta": round(req_high - spec_high, 6), "unit": target_unit})
 
     if gaps:
         return "out_of_scope", gaps
+    if unknown:
+        return "probable", unknown
     return "exact", []
 
 
+MATCH_RANK = {"exact": 0, "probable": 1, "out_of_scope": 2}
+
+
+def _match_rank(match_type):
+    return MATCH_RANK.get(match_type, 3)
+
+
 def _gap_score(gaps):
-    """候选设备的缺口严重度：取最大缺口；无可比数值（如缺规格）视为无穷大。"""
+    """同档候选之间比缺口严重度：取最大缺口；无可比数值视为无穷大。"""
     deltas = [gap["delta"] for gap in gaps if isinstance(gap.get("delta"), (int, float))]
     return max(deltas) if deltas else float("inf")
 
@@ -313,7 +328,7 @@ def coverage(rows, requirements):
                 "test_condition": None,
             })
             continue
-        best, best_score, best_row = None, None, None
+        best, best_key, best_row = None, None, None
         for row in candidates:
             try:
                 match_type, gaps = covers(row, requirement)
@@ -323,9 +338,11 @@ def coverage(rows, requirements):
             if match_type == "exact":
                 best, best_row = (match_type, gaps), row
                 break
-            score = _gap_score(gaps)
-            if best is None or score < best_score:
-                best, best_score, best_row = (match_type, gaps), score, row
+            # 先按 match_type 分档（exact > probable > out_of_scope），同档再比缺口。
+            # 只比缺口会把「信息不全但可能能做」的 probable 设备顶掉成「明确做不了」的那台。
+            key_ = (_match_rank(match_type), _gap_score(gaps))
+            if best is None or key_ < best_key:
+                best, best_key, best_row = (match_type, gaps), key_, row
         results.append({
             "requirement": requirement,
             "match_type": best[0],
@@ -346,9 +363,13 @@ def calibration_status(valid_until, on_date=None):
     只按已填日期判断，不做「校准周期 12 个月」这类推算——基准日缺失时必须是 unknown。
     """
     check_date = on_date or date.today()
-    if isinstance(check_date, str):
+    if isinstance(check_date, datetime):
+        check_date = check_date.date()
+    elif isinstance(check_date, str):
         check_date = _parse_date(check_date)
-    if isinstance(valid_until, str):
+    if isinstance(valid_until, datetime):
+        valid_until = valid_until.date()
+    elif isinstance(valid_until, str):
         valid_until = _parse_date(valid_until)
     if not valid_until or not check_date:
         # 基准日或有效期解析不出来就是 unknown，不能让调用方吃 TypeError

@@ -71,13 +71,16 @@ def equipment_specs(asset):
     rows = doc.get("custom_reli_specs") or []
     specs = []
     for row in rows:
+        relation = row.get("relation")
+        # raw 字段也要按 relation 归一：Float 列落库后单边规格的另一侧是 0.0，
+        # 原样回出去，消费方会读成「真的从 0 开始」。
         entry = {
             "parameter_key": row.get("parameter_key"),
             "axis": row.get("axis") or None,
-            "relation": row.get("relation"),
+            "relation": relation,
             "unit": row.get("unit"),
-            "min_value": row.get("min_value"),
-            "max_value": row.get("max_value"),
+            "min_value": None if relation == "max_only" else row.get("min_value"),
+            "max_value": None if relation == "min_only" else row.get("max_value"),
             "nominal_value": row.get("nominal_value"),
             "tolerance": row.get("tolerance"),
             "test_condition": row.get("test_condition"),

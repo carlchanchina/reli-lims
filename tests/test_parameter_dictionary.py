@@ -80,11 +80,23 @@ class TestConvert(unittest.TestCase):
             dictionary.convert(1, "mm", "h", "dimension")
 
     def test_ambiguous_unit_requires_parameter(self):
-        # m 只属于 dimension，可无歧义解析
-        self.assertEqual(dictionary.resolve_unit("m"), ("m", "dimension"))
-        # 但 duration 下没有 m，必须明确报错而不是默默当分钟
+        # m 在真实文本里既是米也是分钟：无参数键时必须报歧义，不能默认按米算
+        with self.assertRaises(ValueError) as ctx:
+            dictionary.resolve_unit("m")
+        self.assertIn("歧义", str(ctx.exception))
+        # 给了参数键就确定
+        self.assertEqual(dictionary.resolve_unit("m", "dimension"), ("m", "dimension"))
         with self.assertRaises(ValueError):
             dictionary.resolve_unit("m", "duration")
+        # parse_quantity 走无键路径，因此「保持 5m」直接判为解析失败而不是算成 5 米
+        self.assertIsNone(dictionary.parse_quantity("5m"))
+        self.assertEqual(dictionary.parse_quantity("5m", "dimension")["canonical_value"], 5000.0)
+
+    def test_load_kg_assumption_is_reported(self):
+        parsed = dictionary.parse_quantity("500kg")
+        self.assertEqual(parsed["key"], "load")
+        self.assertIn("kg_as_kgf", parsed["assumptions"])
+        self.assertAlmostEqual(parsed["canonical_value"], 4903.325)
 
     def test_invalid_number_rejected(self):
         for value in ("abc", None, float("nan"), float("inf")):

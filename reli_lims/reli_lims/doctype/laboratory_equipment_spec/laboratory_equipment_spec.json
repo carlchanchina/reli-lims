@@ -33,7 +33,8 @@
       "fieldtype": "Select",
       "options": "\nlength\nwidth\nheight\ndepth\ndiameter\ndiagonal\nother",
       "in_list_view": 1,
-      "description": "仅参数键为 dimension 时填写（长/宽/高/深/直径/对角线/其他），其余参数留空。"
+      "description": "尺寸（dimension）必填：宽/高/深不可互换，缺方向的规格等于没写。其它参数留空。",
+      "mandatory_depends_on": "eval:doc.parameter_key=='dimension'"
     },
     {
       "fieldname": "relation",

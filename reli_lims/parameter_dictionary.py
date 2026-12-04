@@ -196,12 +196,23 @@ def normalize_key(text):
     return None
 
 
+# 无参数键时必须拒绝猜写的单位：历史上「5m」既可能是 5 米也可能是 5 分钟，
+# 静默按米算会把「保持 5m」这种写法算成形位尺寸。
+AMBIGUOUS_UNITS = {
+    "m": "米（dimension）/ 分钟（duration）",
+    "t": "吨（load，按 kgf 换算）",
+}
+
+
 def resolve_unit(text, key=None):
     """单位写法 -> (规范单位, 所属参数键)。无法识别或跨参数歧义时抛 ValueError。"""
     unit_index = _build_indexes()[0]
     norm = _norm_text(text)
     if not norm:
         raise ValueError("单位不能为空。")
+    if key is None and norm in AMBIGUOUS_UNITS:
+        raise ValueError(
+            f"单位 {text!r} 有歧义（{AMBIGUOUS_UNITS[norm]}），必须指定参数键。")
     if key is not None:
         if key not in unit_index:
             raise ValueError(f"未知参数键：{key}")
@@ -244,10 +255,11 @@ def to_canonical(value, unit, key):
     return convert(value, unit, canonical, key)
 
 
-def parse_quantity(text):
+def parse_quantity(text, key=None):
     """解析 '85度' / '2天' / '-55 °C' / '5℃/min' 这类片段。
 
-    返回 dict(key, unit, value, canonical_value, canonical_unit)；解析不出则返回 None。
+    返回 dict(key, unit, value, canonical_value, canonical_unit, assumptions)；
+    解析不出（含单位有歧义）则返回 None。
     这是给历史文本/Excel 导入用的归一入口，宁可返回 None 也不猜。
     """
     match = _QUANTITY_RE.match(str(text or ""))
@@ -257,16 +269,22 @@ def parse_quantity(text):
     if not unit_text:
         return None
     try:
-        unit, key = resolve_unit(unit_text)
+        unit, key = resolve_unit(unit_text, key)
     except ValueError:
         return None
     value = _as_number(raw_value)
+    assumptions = []
+    if key == "load" and unit in ("kg", "t"):
+        # 「箱体负载 500 kg」在原文里通常指质量，这里按 kgf 换成 N 是设备载荷语境的约定，
+        # 必须显式告知调用方，避免把质量当力算还以为是无损换算。
+        assumptions.append("kg_as_kgf")
     return {
         "key": key,
         "unit": unit,
         "value": value,
         "canonical_unit": PARAMETERS[key]["canonical_unit"],
         "canonical_value": to_canonical(value, unit, key),
+        "assumptions": assumptions,
         "dictionary_version": DICTIONARY_VERSION,
     }
 
