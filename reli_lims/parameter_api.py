@@ -1,6 +1,9 @@
 """参数字典与设备规格的只读 API（供前端、Agent Tool Adapter 与文档系统调用）。
 
-设计取向：全部确定性、全部只读、失败返回 {ok: false, message}，不抛 500。
+设计取向：全部确定性、全部只读。可预期的业务失败（入参非法、设备不存在、规格脏）
+返回 {ok: false, message} 或以 canonical.error 带出，不抛 500。
+例外：**权限不足仍按 Frappe 的 403 抛出**，不伪装成 ok:false —— 调用方必须能区分
+「没权限读这台设备」和「这台设备没有规格」，两者混淆会让 Agent 把受限设备当成空规格去匹配。
 写设备规格仍走 Desk 表单（Asset）与后续 #37 的受控写入 API，这里不开写口。
 """
 import frappe
@@ -78,15 +81,18 @@ def equipment_specs(asset):
     specs = []
     for row in rows:
         relation = row.get("relation")
-        # raw 字段也要按 relation 归一：Float 列落库后单边规格的另一侧是 0.0，
+        # raw 字段也要按 relation 归一：Float 列落库后未填的一侧是 0.0，
         # 原样回出去，消费方会读成「真的从 0 开始」。
+        # nominal_tolerance / single_value 的边界由 nominal±tolerance 派生（见 canonical），
+        # 原样回 min/max 会给出两个跟 relation 无关的 0.0，比置空更容易误导。
+        derived = relation in ("nominal_tolerance", "single_value")
         entry = {
             "parameter_key": row.get("parameter_key"),
             "axis": row.get("axis") or None,
             "relation": relation,
             "unit": row.get("unit"),
-            "min_value": None if relation == "max_only" else row.get("min_value"),
-            "max_value": None if relation == "min_only" else row.get("max_value"),
+            "min_value": None if derived or relation == "max_only" else row.get("min_value"),
+            "max_value": None if derived or relation == "min_only" else row.get("max_value"),
             "nominal_value": row.get("nominal_value"),
             "tolerance": row.get("tolerance"),
             "test_condition": row.get("test_condition"),

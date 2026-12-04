@@ -166,3 +166,61 @@ class TestReferenceWriteLock(unittest.TestCase):
         self.assertIn(("get_doc", "Test Standard", "GB/T 2423.1-2008", True), self.calls)
         self.assertEqual(self.doc.saved, 1)
         self.assertEqual(self.doc.get("interpretation_hash"), "")
+
+
+class TestCreatePathGate(unittest.TestCase):
+    """create 时自带指针同样绕过 attach_reference，必须被拦（#38 评审建议）。"""
+
+    def setUp(self):
+        import sys
+        import types
+
+        self.thrown = []
+
+        class FakeDoc:
+            def __init__(self):
+                self.values = {
+                    "interpretation_document": "WD-IN-2026-0361",
+                    "interpretation_version": "AV-STD-0361-v3",
+                    "interpretation_hash": "b" * 64,
+                }
+
+            def get(self, name):
+                return self.values.get(name)
+
+            def get_doc_before_save(self):
+                return None
+
+        self.doc = FakeDoc()
+
+        def throw(message):
+            raise RuntimeError(message)
+
+        fake = types.ModuleType("frappe")
+        fake.flags = {}
+        fake.throw = throw
+        self._previous = sys.modules.get("frappe")
+        sys.modules["frappe"] = fake
+
+    def tearDown(self):
+        import sys
+
+        if self._previous is None:
+            sys.modules.pop("frappe", None)
+        else:
+            sys.modules["frappe"] = self._previous
+
+    def test_create_with_reference_is_rejected(self):
+        with self.assertRaises(RuntimeError) as ctx:
+            reference.validate_reference(self.doc)
+        self.assertIn("新建 Test Standard 时不能自带标准解读引用", str(ctx.exception))
+
+    def test_create_without_reference_passes(self):
+        self.doc.values = {name: "" for name in reference.REFERENCE_FIELDS}
+        reference.validate_reference(self.doc)  # 不该抛
+
+    def test_write_flag_is_the_only_bypass(self):
+        import sys
+
+        sys.modules["frappe"].flags[reference.WRITE_FLAG] = True
+        reference.validate_reference(self.doc)  # attach_reference 内部走这条路

@@ -171,7 +171,12 @@ def bounds(row, target_unit=None):
         low = None
     elif relation == "min_only":
         high = None
-    elif relation == "nominal_tolerance" and nominal is not None and tolerance is not None:
+    elif relation == "nominal_tolerance":
+        if nominal is None or tolerance is None:
+            # 与 single_value 一致：缺参就报错，不能落到下面返回已落库的 min/max。
+            # Float 列 NOT NULL DEFAULT 0，脏行会静默变成 (0.0, 0.0) 的「零点量程」，
+            # 既能骗到 exact 匹配，也会让 fingerprint/equipment_specs 给出误导性的 0 量程。
+            raise ValueError("relation=nominal_tolerance 必须填标称值与容差")
         low, high = nominal - tolerance, nominal + tolerance
     elif relation == "single_value":
         if nominal is None:
@@ -350,8 +355,8 @@ def coverage(rows, requirements):
     """
     results = []
     for requirement in requirements or []:
-        key = requirement.get("parameter_key")
-        req_axis = requirement.get("axis")
+        # 必须最先校验：非 dict 的需求（null / 字符串 / 数组）在此前取 .get() 会抛 AttributeError，
+        # 把整个匹配入口打成 500，而 covers() 同输入返回 out_of_scope —— 两个入口行为不能不一致。
         invalid = requirement_error(requirement)
         if invalid:
             # 脏需求不参与匹配，也不降级成 probable（见 requirement_error 说明）
@@ -363,6 +368,8 @@ def coverage(rows, requirements):
                 "test_condition": None,
             })
             continue
+        key = requirement.get("parameter_key")
+        req_axis = requirement.get("axis")
         candidates = [
             row for row in (rows or [])
             if _row_get(row, "parameter_key") == key

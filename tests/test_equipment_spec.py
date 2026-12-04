@@ -454,10 +454,6 @@ class TestDocTypeOptionsParity(unittest.TestCase):
         self.assertEqual(self.options("source"), list(equipment_spec.SPEC_SOURCES))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TestRequirementValidity(unittest.TestCase):
     """脏需求不能靠「设备恰好没有该参数行」降级成 probable（#38 评审第 1 条）。"""
 
@@ -486,7 +482,7 @@ class TestRequirementValidity(unittest.TestCase):
         self.assertEqual(covered, aggregated)
 
 
-class TestDimensionAxis(unittest.TestCase):
+class TestDimensionAxisDirtyRows(unittest.TestCase):
     """尺寸没有轴等于没写规格；脏行也不能被轴缺失洗成 probable（#38 评审第 2 条）。"""
 
     def test_dimension_row_without_axis_is_never_exact(self):
@@ -529,3 +525,37 @@ class TestFingerprintConditions(unittest.TestCase):
             equipment_spec.fingerprint([row(test_condition=None)]),
             equipment_spec.fingerprint([row(test_condition="  ")]),
         )
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestDirtySpecRows(unittest.TestCase):
+    """脏行不得被静默解释成 0 量程（#38 评审建议）。"""
+
+    def test_nominal_tolerance_without_values_raises(self):
+        dirty = row(parameter_key="temperature", relation="nominal_tolerance",
+                    min_value=None, max_value=None, nominal_value=None, tolerance=None)
+        with self.assertRaises(ValueError):
+            equipment_spec.bounds(dirty)
+
+    def test_nominal_tolerance_without_values_is_spec_invalid(self):
+        results = equipment_spec.coverage(
+            [row(parameter_key="temperature", relation="nominal_tolerance",
+                 min_value=None, max_value=None, nominal_value=None, tolerance=None)],
+            [{"parameter_key": "temperature", "min": -70, "max": 180, "unit": "°C"}])
+        self.assertEqual(results[0]["match_type"], "out_of_scope")
+        self.assertEqual(results[0]["gaps"][0]["reason"], "spec_invalid")
+
+    def test_non_dict_requirement_does_not_raise(self):
+        # coverage() 曾经先取 requirement.get() 再校验，非 dict 入参会抛 AttributeError（500）
+        for bad in ("temperature", None, ["temperature"], 42):
+            results = equipment_spec.coverage([row()], [bad])
+            self.assertEqual(results[0]["match_type"], "out_of_scope")
+            self.assertEqual(results[0]["gaps"][0]["reason"], "requirement_invalid")
+
+    def test_covers_and_coverage_agree_on_non_dict_requirement(self):
+        covered = equipment_spec.covers(row(), "temperature")[0]
+        aggregated = equipment_spec.coverage([row()], ["temperature"])[0]["match_type"]
+        self.assertEqual(covered, aggregated)
