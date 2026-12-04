@@ -42,18 +42,20 @@ def _state(capability, standard, laboratory, source, source_state):
 
 
 def source_version_verified(source):
-    if not frappe.db.exists("DocType", "Document Approved Version"):
-        return False
     document = (source.documents_source_id or "").rsplit(":", 1)[0]
-    version = frappe.db.get_value("Document Approved Version", {
-        "document": document, "version": source.documents_version, "version_type": "Structured"},
-        ["structured_json", "payload_hash", "approved_by"], as_dict=True)
-    if not version or not version.approved_by:
+    if not document or not source.documents_version:
         return False
-    from wekona_documents.services.approval import payload_hash
-    return (frappe.parse_json(source.structured_json) == frappe.parse_json(version.structured_json)
-            and payload_hash(version.structured_json) == version.payload_hash
-            and frappe.db.get_value("Incoming Document", document, "source_file") == source.source_file_url)
+    try:
+        from wekona_documents.services import intake_contract
+    except ImportError:
+        return False
+    return intake_contract.verify_approved_version(
+        document_name=document,
+        version=source.documents_version,
+        source_file_url=source.source_file_url,
+        expected_payload_hash=source.get("approved_payload_hash") or None,
+        expected_structured_json=source.structured_json,
+    )
 
 
 def evidence_ready(capability, source):

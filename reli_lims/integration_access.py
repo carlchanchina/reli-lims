@@ -1,4 +1,9 @@
-"""Narrow service identity and laboratory scope for integration adapters."""
+"""Narrow service identity and laboratory scope for integration adapters.
+
+Permissions for Wekona Documents DocTypes are owned by
+``wekona_documents.services.scoped_access``; this module only guards Reli LIMS
+DocTypes and the narrow ERPNext ``Item`` lookup used by the portal adapter.
+"""
 import frappe
 
 
@@ -47,16 +52,6 @@ def capability_query(user=None):
     return f"`tabLaboratory Capability`.`laboratory` IN ({values})"
 
 
-def document_permission(doc, user=None, ptype=None):
-    # Other roles continue through the native Documents permissions.
-    user = user or frappe.session.user
-    if user != frappe.conf.get("reli_lims_portal_bridge_user"):
-        return "LIMS Portal Adapter" not in frappe.get_roles(user)
-    if ptype not in {"read", "write"}:
-        return False
-    return bool(frappe.db.exists("Capability Upload", {"document": doc.name}))
-
-
 def source_permission(doc, user=None, ptype=None):
     return capability_permission(doc, user, ptype)
 
@@ -72,57 +67,12 @@ def upload_permission(doc, user=None, ptype=None):
     return "LIMS Portal Adapter" not in frappe.get_roles(user)
 
 
-def document_run_permission(doc, user=None, ptype=None):
-    user = user or frappe.session.user
-    if user != frappe.conf.get("reli_lims_portal_bridge_user"):
-        return "LIMS Portal Adapter" not in frappe.get_roles(user)
-    return ptype in {"read", "write"} and bool(frappe.db.exists(
-        "Capability Upload", {"document": doc.incoming_document}))
-
-
-def document_config_permission(doc, user=None, ptype=None):
-    user = user or frappe.session.user
-    if user != frappe.conf.get("reli_lims_portal_bridge_user"):
-        return "LIMS Portal Adapter" not in frappe.get_roles(user)
-    if ptype != "read":
-        return False
-    fields = {"Document Template": "reli_lims_cnas_extraction_profile",
-              "Document AI Provider": "reli_lims_cnas_ai_provider"}
-    if doc.doctype == "Document Schema":
-        profile = frappe.conf.get("reli_lims_cnas_extraction_profile")
-        schema = frappe.db.get_value("Document Template", profile, "source_schema") if profile else None
-        return bool(schema and doc.name == schema)
-    return doc.name == frappe.conf.get(fields[doc.doctype])
-
-
 def profile_permission(doc, user=None, ptype=None):
     return capability_permission(frappe._dict(laboratory=doc.name), user, ptype)
 
 
 def profile_query(user=None):
     return capability_query(user).replace("`tabLaboratory Capability`.`laboratory`", "`tabLaboratory Profile`.`name`")
-
-
-def document_query(user=None):
-    user = user or frappe.session.user
-    if "LIMS Portal Adapter" not in frappe.get_roles(user):
-        return ""
-    if user != frappe.conf.get("reli_lims_portal_bridge_user"):
-        return "1=0"
-    return "`tabIncoming Document`.`name` IN (SELECT document FROM `tabCapability Upload` WHERE ifnull(document,'')!='')"
-
-
-def run_query(user=None):
-    condition = document_query(user)
-    return condition.replace("`tabIncoming Document`.`name`", "incoming_document")
-
-
-def config_query(user=None):
-    user = user or frappe.session.user
-    if "LIMS Portal Adapter" in frappe.get_roles(user):
-        # Config records are accessed directly by their pinned names, never listed.
-        return "1=0"
-    return ""
 
 
 def require_capability_reader():
@@ -142,12 +92,9 @@ def item_permission(doc, user=None, ptype=None):
             and doc.name == frappe.flags.get("reli_lims_portal_item"))
 
 
-def approved_version_permission(doc, user=None, ptype=None):
+def item_query(user=None):
     user = user or frappe.session.user
-    if user != frappe.conf.get("reli_lims_portal_bridge_user"):
-        return "LIMS Portal Adapter" not in frappe.get_roles(user)
-    return ptype == "read" and bool(frappe.db.exists("Capability Upload", {"document": doc.document}))
-
-
-def approved_version_query(user=None):
-    return document_query(user).replace("`tabIncoming Document`.`name`", "document")
+    if "LIMS Portal Adapter" in frappe.get_roles(user):
+        # Portal adapter reads explicit Item records only, never enumerates them.
+        return "1=0"
+    return ""

@@ -1,4 +1,4 @@
-"""Private CNAS intake adapter over existing Documents packages and review.
+"""Private CNAS intake adapter over the Wekona Documents intake contract.
 
 Internal functions are called by the authenticated Bridge gateway. Only an
 approved structured Documents version can become an immutable Capability Source.
@@ -7,8 +7,6 @@ import base64
 import binascii
 import hashlib
 import json
-import ipaddress
-from urllib.parse import urlsplit
 from pathlib import PurePosixPath
 import re
 import uuid
@@ -100,11 +98,9 @@ def upload(identity, context, payload, idempotency_key):
         if request.payload_hash != payload_hash:
             frappe.throw("IDEMPOTENCY_CONFLICT")
         return _receipt(request)
-    from wekona_documents.services.parser_registry import lookup
-    provider = lookup("MinerULocal")
-    if provider.external:
-        frappe.throw("FORBIDDEN", frappe.PermissionError)
-    parser_version = "MinerULocal:" + str(provider.version)
+    from wekona_documents.services import intake_contract
+    parser_info = intake_contract.get_local_parser_info("MinerULocal")
+    parser_version = parser_info["parser_version"]
     dedupe = _hash([laboratory.name, payload["sha256"], parser_version,
                     frappe.conf.get("reli_lims_cnas_extraction_profile")])
     previous = None
@@ -143,14 +139,17 @@ def upload(identity, context, payload, idempotency_key):
         return _receipt(request)
     from frappe.utils.file_manager import save_file
     file = save_file(payload["file_name"], content, "Capability Upload", request.name, is_private=1)
-    from wekona_documents.services.intake import saved_document
-    saved_document(file.file_url, kinds=("pdf", "image", "image_jpeg"))
-    document = frappe.get_doc({"doctype": "Incoming Document", "title": payload["file_name"],
-        "source_file": file.file_url, "parser_engine": "MinerULocal",
-        "extraction_profile": frappe.conf.get("reli_lims_cnas_extraction_profile"),
-        "ai_provider": _local_ai_provider()})
-    document.insert(ignore_permissions=True)
-    request.document = document.name
+    created = intake_contract.create_incoming_document(
+        title=payload["file_name"],
+        source_file=file.file_url,
+        source_app="reli_lims",
+        service_client_user=frappe.session.user,
+        parser_engine="MinerULocal",
+        extraction_profile=frappe.conf.get("reli_lims_cnas_extraction_profile"),
+        ai_provider=frappe.conf.get("reli_lims_cnas_ai_provider"),
+        require_private_ai_provider=True,
+    )
+    request.document = created["document"]
     request.save(ignore_permissions=True)
     # Enqueue after commit, preserving an uploaded receipt if the parser is down.
     frappe.enqueue("reli_lims.portal_capabilities.start_processing", request_name=request.name,
@@ -161,16 +160,10 @@ def upload(identity, context, payload, idempotency_key):
 def start_processing(request_name):
     require_bridge()
     request = frappe.get_doc("Capability Upload", request_name, for_update=True)
-    document = frappe.get_doc("Incoming Document", request.document)
-    from wekona_documents.services.document_package import start_parse
-    from wekona_documents.services.parser_registry import lookup
-    from wekona_documents.services.intake import saved_document
+    from wekona_documents.services import intake_contract
     frappe.db.savepoint("cnas_parse")
     try:
-        _path, _digest, kind, _mime = saved_document(document.source_file, kinds=("pdf", "image", "image_jpeg"))
-        if kind not in lookup("MinerULocal").kinds:
-            raise ValueError("No installed local parser for this type")
-        result = start_parse(document.name, "MinerULocal", str(document.modified), "{}", 0)
+        result = intake_contract.start_local_parse(request.document, parser_engine="MinerULocal")
         request.parse_run = result["run"]
         request.status, request.error_code = "parsing", None
     except Exception:
@@ -181,65 +174,50 @@ def start_processing(request_name):
 
 
 def _synchronize(request):
-    document = frappe.get_doc("Incoming Document", request.document)
+    from wekona_documents.services import intake_contract
+
     previous = (request.status, request.source, request.error_code)
-    approved_name = document.get("approved_structured_version")
-    if approved_name and request.parse_run:
-        approved_run = frappe.db.get_value("Document Approved Version", approved_name, "source_run")
-        if approved_run != request.parse_run:
-            approved_name = None
-    if approved_name:
-        version = frappe.get_doc("Document Approved Version", approved_name)
-        from wekona_documents.services.intake import saved_document
-        from wekona_documents.services.output_versions import resolve
-        _path, actual_hash, _kind, _mime = saved_document(document.source_file, kinds=("pdf", "image", "image_jpeg"))
-        if actual_hash != request.content_hash:
-            frappe.throw("IDEMPOTENCY_CONFLICT")
-        extraction = frappe.get_doc("Document Extraction", version.extraction_run)
-        _projection, payload, _links = resolve(extraction, approved_version=approved_name)
-        if version.version_type != "Structured" or not isinstance(payload, dict) or not payload.get("items"):
+    sync = intake_contract.sync_document_state(
+        request.document,
+        parse_run=request.parse_run,
+        expected_sha256=request.content_hash,
+        allow_rejected=not request.previous_request,
+        auto_queue_extraction=True,
+    )
+    state = sync["state"]
+    if state == "approved":
+        approved = sync["approved_version"]
+        payload = approved.get("payload") if isinstance(approved, dict) else None
+        if not isinstance(payload, dict) or not payload.get("items"):
             request.status, request.error_code = "failed", "INVALID_SCHEMA"
-        elif version.document != document.name:
-            frappe.throw("SCOPE_MISMATCH", frappe.PermissionError)
         else:
-            source_id = document.name + ":" + str(version.version)
+            source_id = approved["document"] + ":" + str(approved["version"])
             source = frappe.db.get_value("Capability Source", {"documents_source_id": source_id}, "name")
             if not source:
-                source_doc = frappe.get_doc({"doctype": "Capability Source", "laboratory": request.laboratory,
-                    "source_type": "CNAS", "certificate_no": payload.get("certificate_no"),
-                    "documents_source_id": source_id, "documents_version": str(version.version),
-                    "documents_review_status": "Approved", "source_file_url": document.source_file,
-                    "issue_date": payload.get("issue_date"), "expiry_date": payload.get("expiry_date"),
-                    "structured_json": version.structured_json})
+                source_doc = frappe.get_doc({
+                    "doctype": "Capability Source",
+                    "laboratory": request.laboratory,
+                    "source_type": "CNAS",
+                    "certificate_no": payload.get("certificate_no"),
+                    "documents_source_id": source_id,
+                    "documents_version": str(approved["version"]),
+                    "approved_version_name": approved.get("name"),
+                    "approved_payload_hash": approved.get("payload_hash"),
+                    "documents_review_status": "Approved",
+                    "source_file_url": approved["source_file"],
+                    "issue_date": payload.get("issue_date"),
+                    "expiry_date": payload.get("expiry_date"),
+                    "structured_json": approved["structured_json"],
+                })
                 source_doc.insert(ignore_permissions=True)
                 source = source_doc.name
             elif frappe.db.get_value("Capability Source", source, "laboratory") != request.laboratory:
                 frappe.throw("SCOPE_MISMATCH", frappe.PermissionError)
             request.source, request.status, request.error_code = source, "approved", None
-    elif document.review_status == "Rejected" and not request.previous_request:
-        request.status = "rejected"
-    elif document.status == "Failed" or document.extraction_status == "Failed":
-        request.status, request.error_code = "failed", "DEPENDENCY_UNAVAILABLE"
-    elif request.parse_run and document.selected_parse_run != request.parse_run:
-        run_status = frappe.db.get_value("Document Processing Run", request.parse_run, "status")
-        request.status = "needs_confirmation" if run_status == "Succeeded" else "parsing"
-        if run_status == "Failed":
-            request.status, request.error_code = "failed", "DEPENDENCY_UNAVAILABLE"
-    elif document.selected_extraction_run and frappe.db.get_value(
-            "Document Extraction", document.selected_extraction_run, "processing_run") == request.parse_run:
-        request.status = "reviewing"
-    elif document.selected_parse_run:
-        # Extraction uses the existing configured profile and provider. No cloud
-        # fallback is enabled here and human review remains mandatory.
-        latest_parse = frappe.db.get_value("Document Extraction", document.latest_extraction, "processing_run") if document.latest_extraction else None
-        if document.extraction_profile and document.ai_provider and latest_parse != request.parse_run:
-            from wekona_documents.services.extraction import queue_extraction
-            queue_extraction(document.name)
-            request.status = "reviewing"
-        else:
-            request.status = "needs_confirmation"
-    elif document.status in {"Queued", "Processing"}:
-        request.status = "parsing"
+    elif state == "failed":
+        request.status, request.error_code = "failed", sync.get("error_code") or "DEPENDENCY_UNAVAILABLE"
+    elif state in {"rejected", "needs_confirmation", "parsing", "reviewing"}:
+        request.status = state
     if previous != (request.status, request.source, request.error_code):
         request.revision += 1
         request.save(ignore_permissions=True)
@@ -277,18 +255,3 @@ def get(identity, context, payload):
             request.revision += 1
             request.save(ignore_permissions=True)
     return _receipt(request)
-
-
-def _local_ai_provider():
-    name = frappe.conf.get("reli_lims_cnas_ai_provider")
-    if not name:
-        return None
-    provider = frappe.get_doc("Document AI Provider", name)
-    host = urlsplit(provider.base_url or "").hostname
-    try:
-        private = host == "localhost" or ipaddress.ip_address(host or "").is_private
-    except ValueError:
-        private = False
-    if not provider.enabled or not private:
-        frappe.throw("DEPENDENCY_UNAVAILABLE")
-    return name

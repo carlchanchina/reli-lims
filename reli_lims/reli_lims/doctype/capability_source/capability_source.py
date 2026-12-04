@@ -20,6 +20,7 @@ class CapabilitySource(Document):
         old = self.get_doc_before_save()
         if old:
             fields = ("laboratory", "documents_source_id", "documents_version",
+                      "approved_version_name", "approved_payload_hash",
                       "documents_review_status", "structured_json", "source_type",
                       "certificate_no", "source_file_url", "issue_date", "expiry_date")
             if any(self.get(key) != old.get(key) for key in fields):

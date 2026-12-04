@@ -136,27 +136,46 @@ class EvidenceAndPermissions(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     api.require_capability_reader()
 
-    def test_adapter_document_permission_has_native_ptype_signature(self):
+    def test_adapter_upload_and_item_permissions_have_native_ptype_signature(self):
         with module("integration_access") as (api, frappe):
             frappe.get_roles.return_value = ["LIMS Portal Adapter", "Mercur Integration"]
-            frappe.db.exists.return_value = False
-            self.assertFalse(api.document_permission(Row(name="OTHER-DOC"), ptype="read"))
-            frappe.db.exists.return_value = True
-            self.assertTrue(api.document_permission(Row(name="OWN-DOC"), ptype="read"))
-            self.assertFalse(api.document_permission(Row(name="OWN-DOC"), ptype="delete"))
+            self.assertTrue(api.upload_permission(Row(name="UPL-1"), ptype="read"))
+            self.assertTrue(api.upload_permission(Row(name="UPL-1"), ptype="write"))
+            self.assertFalse(api.upload_permission(Row(name="UPL-1"), ptype="delete"))
+            frappe.flags = SimpleNamespace(get=lambda key, default=None: "ITEM-1" if key == "reli_lims_portal_item" else default)
+            self.assertTrue(api.item_permission(Row(name="ITEM-1"), ptype="read"))
+            self.assertFalse(api.item_permission(Row(name="ITEM-2"), ptype="read"))
+            self.assertEqual(api.item_query(), "1=0")
             frappe.session.user = "other@example.invalid"
-            self.assertFalse(api.document_permission(Row(name="OWN-DOC"), ptype="read"))
+            self.assertFalse(api.upload_permission(Row(name="UPL-1"), ptype="read"))
+            self.assertFalse(api.item_permission(Row(name="ITEM-1"), ptype="read"))
 
     def test_reparse_never_reuses_approval_of_previous_parse(self):
         with module("portal_capabilities") as (api, frappe):
-            document = Row(name="DOC-1", approved_structured_version="OLD-APPROVAL", selected_parse_run="OLD-PARSE",
-                           status="Parsed", review_status="Approved", extraction_status="Approved")
             request = Row(document="DOC-1", parse_run="NEW-PARSE", previous_request="OLD-UPLOAD",
-                          status="parsing", source=None, error_code=None, revision=2, save=Mock())
-            frappe.get_doc = Mock(return_value=document)
-            frappe.db.get_value.side_effect = lambda doctype, *a, **kw: (
-                "OLD-PARSE" if doctype == "Document Approved Version" else "Succeeded")
-            api._synchronize(request)
+                          content_hash="a" * 64, status="parsing", source=None, error_code=None, revision=2, save=Mock())
+            contract = ModuleType("wekona_documents.services.intake_contract")
+            contract.sync_document_state = Mock(return_value={
+                "state": "needs_confirmation",
+                "error_code": None,
+                "approved_version": None,
+            })
+            pkg = ModuleType("wekona_documents")
+            services = ModuleType("wekona_documents.services")
+            services.intake_contract = contract
+            with patch.dict(sys.modules, {
+                "wekona_documents": pkg,
+                "wekona_documents.services": services,
+                "wekona_documents.services.intake_contract": contract,
+            }):
+                api._synchronize(request)
+            contract.sync_document_state.assert_called_once_with(
+                "DOC-1",
+                parse_run="NEW-PARSE",
+                expected_sha256="a" * 64,
+                allow_rejected=False,
+                auto_queue_extraction=True,
+            )
             self.assertEqual(request.status, "needs_confirmation")
             self.assertIsNone(request.source)
             self.assertEqual(request.revision, 3)
