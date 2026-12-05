@@ -112,6 +112,30 @@ class TestCrmNavigation(unittest.TestCase):
         self.assertEqual(converted['shortcuts'][0]['color'], 'Blue')
         self.assertEqual(convert_workspace(converted), converted)
 
+    def test_merge_shortcuts_replaces_without_duplicating(self):
+        from reli_lims.crm_navigation import merge_crm_shortcuts
+        canonical = {
+            '商机': {'type': 'URL', 'label': '商机', 'url': '/crm/deals'},
+            '线索': {'type': 'URL', 'label': '线索', 'url': '/crm/leads'},
+        }
+        # already-converted rows plus a duplicate left by an earlier migrate
+        current = [
+            {'type': 'URL', 'label': '商机', 'url': '/crm/deals'},
+            {'type': 'DocType', 'label': '报价单'},
+            {'type': 'URL', 'label': '商机', 'url': '/crm/deals'},
+        ]
+        merged = merge_crm_shortcuts(current, canonical)
+        self.assertEqual([row['label'] for row in merged], ['商机', '报价单', '线索'])
+        self.assertEqual(merged[0]['url'], '/crm/deals')
+        # repeated runs stay stable
+        self.assertEqual(merge_crm_shortcuts(merged, canonical), merged)
+        # a Desk DocType entry is replaced in place, not appended
+        desk = [{'type': 'DocType', 'link_to': 'CRM Deal', 'label': '商机', 'color': 'Blue'}]
+        replaced = merge_crm_shortcuts(desk, canonical)
+        self.assertEqual([row['label'] for row in replaced], ['商机', '线索'])
+        self.assertEqual(replaced[0]['url'], '/crm/deals')
+        self.assertNotIn('link_to', replaced[0])
+
     def test_bootinfo_exposes_routes_without_framework(self):
         from reli_lims.crm_navigation import BOOTINFO_FIELD, extend_bootinfo
         bootinfo = SimpleNamespace()

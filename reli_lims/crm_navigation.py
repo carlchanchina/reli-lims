@@ -61,6 +61,35 @@ def is_crm_doctype_row(row):
     return source_type == "DocType" and row.get("link_to") in CRM_LIST_SEGMENTS
 
 
+def is_crm_url_row(row):
+    """True when a shortcut already points at the FCRM single-page app."""
+    return row.get("type") == "URL" and str(row.get("url", "")).startswith(f"{CRM_ROOT}/")
+
+
+def merge_crm_shortcuts(current, canonical):
+    """Replace CRM entries with the canonical rows without duplicating them.
+
+    ``canonical`` maps label -> shortcut row. Rows already pointing at ``/crm/...``
+    count as handled; historical duplicates (from repeated migrate runs) collapse
+    into one row so the operation stays idempotent.
+    """
+    merged = []
+    seen = set()
+    for row in current or []:
+        label = row.get("label")
+        if label in canonical and (is_crm_doctype_row(row) or is_crm_url_row(row)):
+            if label in seen:
+                continue
+            merged.append(deepcopy(canonical[label]))
+            seen.add(label)
+        else:
+            merged.append(row)
+    for label, row in canonical.items():
+        if label not in seen:
+            merged.append(deepcopy(row))
+    return merged
+
+
 def prune_empty_cards(rows):
     """Drop Card Break headers that no longer own any Link row."""
     kept = []

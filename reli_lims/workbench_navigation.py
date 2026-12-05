@@ -6,6 +6,7 @@ import frappe
 from reli_lims.crm_navigation import (
     convert_workspace,
     is_crm_doctype_row,
+    merge_crm_shortcuts,
     prune_content_blocks,
     prune_empty_cards,
 )
@@ -54,17 +55,7 @@ def enforce_crm_navigation():
     new_links = prune_empty_cards(
         [row for row in current_links if not is_crm_doctype_row(row)]
     )
-    new_shortcuts = []
-    replaced = set()
-    for row in current_shortcuts:
-        if is_crm_doctype_row(row) and row.get("label") in crm_shortcuts:
-            new_shortcuts.append(crm_shortcuts[row["label"]])
-            replaced.add(row.get("label"))
-        else:
-            new_shortcuts.append(row)
-    for label, row in crm_shortcuts.items():
-        if label not in replaced:
-            new_shortcuts.append(row)
+    new_shortcuts = merge_crm_shortcuts(current_shortcuts, crm_shortcuts)
 
     content = prune_content_blocks(
         doc.content or "[]",
