@@ -1,0 +1,106 @@
+{
+  "doctype": "DocType",
+  "name": "Laboratory Equipment Spec",
+  "module": "Reli LIMS",
+  "istable": 1,
+  "field_order": [
+    "parameter_key",
+    "axis",
+    "relation",
+    "column_break_limits",
+    "min_value",
+    "max_value",
+    "nominal_value",
+    "tolerance",
+    "unit",
+    "test_condition",
+    "source",
+    "notes"
+  ],
+  "fields": [
+    {
+      "fieldname": "parameter_key",
+      "label": "参数键",
+      "fieldtype": "Select",
+      "options": "temperature\nhumidity\nduration\nramp_rate\nfrequency\nacceleration\ndimension\nload",
+      "reqd": 1,
+      "in_list_view": 1,
+      "description": "与参数字典 reli_lims/parameter_dictionary.py 的规范键一致；中文别名在导入时归一，此处只存规范键。"
+    },
+    {
+      "fieldname": "axis",
+      "label": "尺寸轴",
+      "fieldtype": "Select",
+      "options": "\nlength\nwidth\nheight\ndepth\ndiameter\ndiagonal\nother",
+      "in_list_view": 1,
+      "description": "尺寸（dimension）必填：宽/高/深不可互换，缺方向的规格等于没写。其它参数留空。",
+      "mandatory_depends_on": "eval:doc.parameter_key=='dimension'"
+    },
+    {
+      "fieldname": "relation",
+      "label": "规格形态",
+      "fieldtype": "Select",
+      "options": "range\nmax_only\nmin_only\nnominal_tolerance\nsingle_value",
+      "default": "range",
+      "reqd": 1,
+      "in_list_view": 1,
+      "description": "range=上下限；max_only=仅上限；min_only=仅下限；nominal_tolerance=标称±容差；single_value=单一确定值。"
+    },
+    {
+      "fieldname": "column_break_limits",
+      "label": "",
+      "fieldtype": "Column Break"
+    },
+    {
+      "fieldname": "min_value",
+      "label": "下限",
+      "fieldtype": "Float",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "max_value",
+      "label": "上限",
+      "fieldtype": "Float",
+      "in_list_view": 1
+    },
+    {
+      "fieldname": "nominal_value",
+      "label": "标称值",
+      "fieldtype": "Float",
+      "description": "relation 为 nominal_tolerance 或 single_value 时必填。"
+    },
+    {
+      "fieldname": "tolerance",
+      "label": "容差",
+      "fieldtype": "Float",
+      "description": "与 unit 同单位；原文 ±2°C 填 2。"
+    },
+    {
+      "fieldname": "unit",
+      "label": "单位",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "in_list_view": 1,
+      "description": "必须属于该参数的合法单位，如 temperature 用 °C / K / °F，由服务端确定性换算。载荷参数下 kg / t 按 kgf（力）换算（1 kg = 9.80665 N），不表示质量。"
+    },
+    {
+      "fieldname": "test_condition",
+      "label": "适用条件",
+      "fieldtype": "Small Text",
+      "description": "原文条件，如『空载』『环境温度 25°C』；原文未标注留空。"
+    },
+    {
+      "fieldname": "source",
+      "label": "规格来源",
+      "fieldtype": "Select",
+      "options": "\nmanufacturer_datasheet\ncalibration_report\ninternal_verification\ncapability_table\nnameplate\nunknown",
+      "description": "说明书/校准报告/内部核查/能力表/铭牌；判断可信度与复校优先级用。"
+    },
+    {
+      "fieldname": "notes",
+      "label": "备注",
+      "fieldtype": "Small Text"
+    }
+  ],
+  "permissions": []
+}

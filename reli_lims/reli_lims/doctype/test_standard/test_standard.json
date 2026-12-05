@@ -16,6 +16,10 @@
     "effective_date",
     "attachment",
     "notes",
+    "interpretation_section",
+    "interpretation_document",
+    "interpretation_version",
+    "interpretation_hash",
     "relations_section",
     "relations_html"
   ],
@@ -79,6 +83,36 @@
       "fieldname": "notes",
       "fieldtype": "Small Text",
       "label": "备注"
+    },
+    {
+      "fieldname": "interpretation_section",
+      "fieldtype": "Section Break",
+      "label": "标准解读版本引用（来自文档系统，只读）",
+      "description": "只存指针，不复制结构化正文。结构化解读的权威副本在 wekona_documents 的 Approved Version，变更须重新走文档系统审核。"
+    },
+    {
+      "fieldname": "interpretation_document",
+      "fieldtype": "Data",
+      "label": "解读文档标识",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "wekona_documents Incoming Document 标识（如 WD-IN-2026-0361）。"
+    },
+    {
+      "fieldname": "interpretation_version",
+      "fieldtype": "Data",
+      "label": "已审核解读版本",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "Approved Version 名称（如 AV-STD-0361-v2），对应文档系统的结构化版本。"
+    },
+    {
+      "fieldname": "interpretation_hash",
+      "fieldtype": "Data",
+      "label": "解读内容摘要",
+      "read_only": 1,
+      "no_copy": 1,
+      "description": "approved_payload_hash，sha256 十六进制；用于确认本指针指向的内容未被替换。"
     },
     {
       "fieldname": "relations_section",
