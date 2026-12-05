@@ -3,7 +3,12 @@ import json
 from pathlib import Path
 import frappe
 
-from reli_lims.crm_navigation import convert_workspace
+from reli_lims.crm_navigation import (
+    convert_workspace,
+    is_crm_doctype_row,
+    prune_content_blocks,
+    prune_empty_cards,
+)
 from reli_lims.v2_setup import COMMAND_CENTER, install_v2_command_center
 
 # 三中心 + 首页是唯一的公开入口。label 决定侧边栏文案，name 决定路由，
@@ -29,20 +34,50 @@ def _signature(rows):
 
 
 def enforce_crm_navigation():
-    """把商务中心的 CRM 入口固定为 FCRM URL，避免站点旧数据退回 Desk 表单。"""
+    """把商务中心的 CRM 入口固定为 FCRM URL，避免站点旧数据退回 Desk 表单。
+
+    只改 CRM 入口：站点管理员新增的非 CRM 卡片与快捷方式保持原样。
+    """
     if not frappe.db.exists("Workspace", COMMERCIAL_WORKSPACE):
         return
     expected = convert_workspace(
         json.loads(COMMERCIAL_WORKSPACE_JSON.read_text(encoding="utf-8"))
     )
+    crm_shortcuts = {
+        row.get("label"): row for row in expected.get("shortcuts") or []
+        if (row.get("type") == "URL" and str(row.get("url", "")).startswith("/crm/"))
+    }
     doc = frappe.get_doc("Workspace", COMMERCIAL_WORKSPACE)
     current_links = [row.as_dict() for row in doc.get("links") or []]
     current_shortcuts = [row.as_dict() for row in doc.get("shortcuts") or []]
-    if (_signature(current_links) == _signature(expected.get("links") or [])
-            and _signature(current_shortcuts) == _signature(expected.get("shortcuts") or [])):
+
+    new_links = prune_empty_cards(
+        [row for row in current_links if not is_crm_doctype_row(row)]
+    )
+    new_shortcuts = []
+    replaced = set()
+    for row in current_shortcuts:
+        if is_crm_doctype_row(row) and row.get("label") in crm_shortcuts:
+            new_shortcuts.append(crm_shortcuts[row["label"]])
+            replaced.add(row.get("label"))
+        else:
+            new_shortcuts.append(row)
+    for label, row in crm_shortcuts.items():
+        if label not in replaced:
+            new_shortcuts.append(row)
+
+    content = prune_content_blocks(
+        doc.content or "[]",
+        {row.get("label") for row in new_shortcuts},
+        {row.get("label") for row in new_links if row.get("type") == "Card Break"},
+    )
+    if (_signature(current_links) == _signature(new_links)
+            and _signature(current_shortcuts) == _signature(new_shortcuts)
+            and (doc.content or "[]") == content):
         return
-    doc.set("links", expected.get("links") or [])
-    doc.set("shortcuts", expected.get("shortcuts") or [])
+    doc.set("links", new_links)
+    doc.set("shortcuts", new_shortcuts)
+    doc.content = content
     doc.save(ignore_permissions=True)
 
 

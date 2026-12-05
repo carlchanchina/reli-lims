@@ -61,38 +61,53 @@ class TestCrmNavigation(unittest.TestCase):
         with self.assertRaises(ValueError):
             doc_route('CRM Deal', '')
 
-    def test_workspace_fixture_has_no_desk_crm_entries(self):
+    def test_workspace_fixture_uses_only_supported_link_fields(self):
         from reli_lims.crm_navigation import convert_workspace, desk_crm_targets
         definition = json.loads(COMMERCIAL_WORKSPACE.read_text(encoding='utf-8'))
         self.assertEqual(desk_crm_targets(definition), [])
         self.assertEqual(convert_workspace(definition), definition)
+        # Workspace Link has no url field and its link_type cannot be URL.
+        self.assertTrue(definition['links'])
+        for row in definition['links']:
+            with self.subTest(link=row.get('label')):
+                self.assertIn(row.get('link_type'), (None, 'DocType', 'Page', 'Report'))
+                self.assertNotIn('url', row)
         expected = {
             '询价跟进': '/crm/deals', '联系人': '/crm/contacts',
             '客户组织': '/crm/organizations', '线索': '/crm/leads', '商机': '/crm/deals',
         }
-        for section, type_field in (('links', 'link_type'), ('shortcuts', 'type')):
-            rows = {row['label']: row for row in definition[section]
-                    if row.get('url', '').startswith('/crm/')}
-            self.assertEqual({label: row['url'] for label, row in rows.items()}, expected)
-            for row in rows.values():
-                self.assertEqual(row[type_field], 'URL')
-                self.assertNotIn('link_to', row)
-                self.assertNotIn('doc_view', row)
+        rows = {row['label']: row for row in definition['shortcuts']
+                if row.get('url', '').startswith('/crm/')}
+        self.assertEqual({label: row['url'] for label, row in rows.items()}, expected)
+        for row in rows.values():
+            self.assertEqual(row['type'], 'URL')
+            self.assertNotIn('link_to', row)
+            self.assertNotIn('doc_view', row)
         shortcut_labels = {row['label'] for row in definition['shortcuts']}
+        card_labels = {row['label'] for row in definition['links'] if row['type'] == 'Card Break'}
         for block in json.loads(definition['content']):
-            if block['type'] == 'shortcut':
-                self.assertIn(block['data']['shortcut_name'], shortcut_labels)
+            with self.subTest(block=block['id']):
+                if block['type'] == 'shortcut':
+                    self.assertIn(block['data']['shortcut_name'], shortcut_labels)
+                if block['type'] == 'card':
+                    self.assertIn(block['data']['card_name'], card_labels)
 
     def test_conversion_is_copying_and_idempotent(self):
         from reli_lims.crm_navigation import convert_workspace, desk_crm_targets
         source = {
-            'links': [{'type': 'Link', 'link_type': 'DocType', 'link_to': 'CRM Deal', 'label': '商机'}],
+            'links': [
+                {'type': 'Card Break', 'label': 'CRM 客户关系'},
+                {'type': 'Link', 'link_type': 'DocType', 'link_to': 'CRM Deal', 'label': '商机'},
+                {'type': 'Card Break', 'label': '客户'},
+                {'type': 'Link', 'link_type': 'DocType', 'link_to': 'Customer', 'label': '客户'},
+            ],
             'shortcuts': [{'type': 'DocType', 'link_to': 'CRM Lead', 'label': '线索', 'color': 'Blue'}],
         }
         converted = convert_workspace(source)
         self.assertEqual(desk_crm_targets(source), ['links:商机:CRM Deal', 'shortcuts:线索:CRM Lead'])
-        self.assertEqual(source['links'][0]['link_to'], 'CRM Deal')
-        self.assertEqual(converted['links'][0]['url'], '/crm/deals')
+        self.assertEqual(source['links'][1]['link_to'], 'CRM Deal')
+        self.assertEqual([row['label'] for row in converted['links'] if row['type'] == 'Card Break'], ['客户'])
+        self.assertEqual([row['link_to'] for row in converted['links'] if row['type'] == 'Link'], ['Customer'])
         self.assertEqual(converted['shortcuts'][0]['url'], '/crm/leads')
         self.assertEqual(converted['shortcuts'][0]['color'], 'Blue')
         self.assertEqual(convert_workspace(converted), converted)

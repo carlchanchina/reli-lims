@@ -4,7 +4,12 @@ Desk links to CRM Deal / CRM Lead / CRM Organization / Opportunity open native
 forms, which this workbench no longer uses. All routes here are site-relative
 so nothing depends on a deployed host name. The same rules drive the Workspace
 definition and the Quotation form button.
+
+Frappe ``Workspace Link`` supports only DocType / Page / Report and has no
+``url`` field, so CRM card links are removed instead of rewritten. CRM entries
+live in Workspace ``shortcuts``, which do support ``type="URL"``.
 """
+import json
 from copy import deepcopy
 from urllib.parse import quote
 
@@ -50,29 +55,72 @@ def extend_bootinfo(bootinfo):
     setattr(bootinfo, BOOTINFO_FIELD, bootinfo_routes())
 
 
-def convert_workspace(definition):
-    """Return a Workspace definition with every CRM DocType entry as a URL.
+def is_crm_doctype_row(row):
+    """True when a Workspace link/shortcut would open a Desk CRM form."""
+    source_type = row.get("link_type") or row.get("type")
+    return source_type == "DocType" and row.get("link_to") in CRM_LIST_SEGMENTS
 
-    Labels and ordering stay untouched so the Workspace ``content`` blocks
-    keep referring to the same shortcut names. Card breaks and non-CRM links
-    (Customer, Quotation, Sales Order, LIMS DocTypes) remain native.
+
+def prune_empty_cards(rows):
+    """Drop Card Break headers that no longer own any Link row."""
+    kept = []
+    index = 0
+    while index < len(rows):
+        row = rows[index]
+        if row.get("type") != "Card Break":
+            kept.append(row)
+            index += 1
+            continue
+        cursor = index + 1
+        while cursor < len(rows) and rows[cursor].get("type") not in ("Link", "Card Break"):
+            cursor += 1
+        if cursor < len(rows) and rows[cursor].get("type") == "Link":
+            kept.append(row)
+            index += 1
+        else:
+            index = cursor
+    return kept
+
+
+def prune_content_blocks(content, shortcut_labels, card_labels):
+    """Compact Workspace content JSON, dropping blocks without a target."""
+    blocks = []
+    for block in json.loads(content or "[]"):
+        if block.get("type") == "shortcut" and block.get("data", {}).get("shortcut_name") not in shortcut_labels:
+            continue
+        if block.get("type") == "card" and block.get("data", {}).get("card_name") not in card_labels:
+            continue
+        blocks.append(block)
+    return json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
+
+
+def convert_workspace(definition):
+    """Return a Workspace definition with no Desk CRM entries.
+
+    Card links are removed (Workspace Link cannot hold URLs); shortcuts become
+    URL shortcuts. Non-CRM links and shortcuts keep their labels and ordering,
+    and content blocks pointing at removed entries are dropped.
     """
     result = deepcopy(definition)
-    for section in ("links", "shortcuts"):
-        for row in result.get(section) or []:
-            source_type = row.get("link_type") or row.get("type")
-            doctype = row.get("link_to")
-            if source_type != "DocType" or doctype not in CRM_LIST_SEGMENTS:
-                continue
-            url = list_route(doctype)
+    links = [row for row in result.get("links") or [] if not is_crm_doctype_row(row)]
+    result["links"] = prune_empty_cards(links)
+
+    shortcuts = []
+    for row in result.get("shortcuts") or []:
+        if is_crm_doctype_row(row):
+            doctype = row["link_to"]
+            row = dict(row)
             row.pop("link_to", None)
+            row.pop("link_type", None)
             row.pop("doc_view", None)
-            if section == "links":
-                row["link_type"] = "URL"
-            else:
-                row.pop("link_type", None)
-                row["type"] = "URL"
-            row["url"] = url
+            row["type"] = "URL"
+            row["url"] = list_route(doctype)
+        shortcuts.append(row)
+    result["shortcuts"] = shortcuts
+
+    shortcut_labels = {row.get("label") for row in shortcuts}
+    card_labels = {row.get("label") for row in result["links"] if row.get("type") == "Card Break"}
+    result["content"] = prune_content_blocks(result.get("content"), shortcut_labels, card_labels)
     return result
 
 
@@ -81,7 +129,6 @@ def desk_crm_targets(definition):
     targets = []
     for section in ("links", "shortcuts"):
         for row in definition.get(section) or []:
-            source_type = row.get("link_type") or row.get("type")
-            if source_type == "DocType" and row.get("link_to") in CRM_LIST_SEGMENTS:
+            if is_crm_doctype_row(row):
                 targets.append(f"{section}:{row.get('label')}:{row['link_to']}")
     return targets
