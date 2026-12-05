@@ -1,7 +1,9 @@
 """Native Workspace home, three business centers and compatible field presentation."""
+import json
 from pathlib import Path
 import frappe
 
+from reli_lims.crm_navigation import convert_workspace
 from reli_lims.v2_setup import COMMAND_CENTER, install_v2_command_center
 
 # 三中心 + 首页是唯一的公开入口。label 决定侧边栏文案，name 决定路由，
@@ -12,6 +14,36 @@ CENTER_WORKSPACES = (
     ("Laboratory Capability Center", "2 · 能力中心", 3.0),
     ("Testing Fulfillment Center", "3 · 履约中心", 4.0),
 )
+
+COMMERCIAL_WORKSPACE = "Commercial Intake Center"
+COMMERCIAL_WORKSPACE_JSON = (Path(__file__).parent / "reli_lims" / "workspace"
+                             / "commercial_intake_center" / "commercial_intake_center.json")
+SHORTCUT_SIGNATURE_FIELDS = ("label", "type", "link_type", "link_to", "url", "doc_view", "color")
+
+
+def _signature(rows):
+    return [
+        {field: row.get(field) or "" for field in SHORTCUT_SIGNATURE_FIELDS}
+        for row in rows
+    ]
+
+
+def enforce_crm_navigation():
+    """把商务中心的 CRM 入口固定为 FCRM URL，避免站点旧数据退回 Desk 表单。"""
+    if not frappe.db.exists("Workspace", COMMERCIAL_WORKSPACE):
+        return
+    expected = convert_workspace(
+        json.loads(COMMERCIAL_WORKSPACE_JSON.read_text(encoding="utf-8"))
+    )
+    doc = frappe.get_doc("Workspace", COMMERCIAL_WORKSPACE)
+    current_links = [row.as_dict() for row in doc.get("links") or []]
+    current_shortcuts = [row.as_dict() for row in doc.get("shortcuts") or []]
+    if (_signature(current_links) == _signature(expected.get("links") or [])
+            and _signature(current_shortcuts) == _signature(expected.get("shortcuts") or [])):
+        return
+    doc.set("links", expected.get("links") or [])
+    doc.set("shortcuts", expected.get("shortcuts") or [])
+    doc.save(ignore_permissions=True)
 
 
 def enforce_workspaces():
@@ -66,5 +98,6 @@ def after_migrate():
             frappe.db.set_value("Custom Field", custom, {"hidden": 1, "read_only": 1}, update_modified=False)
     # Workspace.save() 会用 name 回写 label，因此中文标签必须在保存之后收敛。
     install_v2_command_center()
+    enforce_crm_navigation()
     enforce_workspaces()
     frappe.clear_cache()

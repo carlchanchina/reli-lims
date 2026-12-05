@@ -35,15 +35,15 @@
     },
     {
       "type": "Link",
-      "link_type": "DocType",
-      "link_to": "Opportunity",
-      "label": "询价跟进"
+      "link_type": "URL",
+      "label": "询价跟进",
+      "url": "/crm/deals"
     },
     {
       "type": "Link",
-      "link_type": "DocType",
-      "link_to": "Contact",
-      "label": "联系人"
+      "link_type": "URL",
+      "label": "联系人",
+      "url": "/crm/contacts"
     },
     {
       "type": "Link",
@@ -63,21 +63,21 @@
     },
     {
       "type": "Link",
-      "link_type": "DocType",
-      "link_to": "CRM Organization",
-      "label": "客户组织"
+      "link_type": "URL",
+      "label": "客户组织",
+      "url": "/crm/organizations"
     },
     {
       "type": "Link",
-      "link_type": "DocType",
-      "link_to": "CRM Lead",
-      "label": "线索"
+      "link_type": "URL",
+      "label": "线索",
+      "url": "/crm/leads"
     },
     {
       "type": "Link",
-      "link_type": "DocType",
-      "link_to": "CRM Deal",
-      "label": "商机"
+      "link_type": "URL",
+      "label": "商机",
+      "url": "/crm/deals"
     }
   ],
   "shortcuts": [
@@ -95,10 +95,9 @@
     },
     {
       "label": "询价跟进",
-      "type": "DocType",
-      "link_to": "Opportunity",
-      "doc_view": "List",
-      "color": "Grey"
+      "type": "URL",
+      "color": "Grey",
+      "url": "/crm/deals"
     },
     {
       "label": "报价单",
@@ -124,31 +123,27 @@
     },
     {
       "label": "客户组织",
-      "type": "DocType",
-      "link_to": "CRM Organization",
-      "doc_view": "List",
-      "color": "Blue"
+      "type": "URL",
+      "color": "Blue",
+      "url": "/crm/organizations"
     },
     {
       "label": "联系人",
-      "type": "DocType",
-      "link_to": "Contact",
-      "doc_view": "List",
-      "color": "Blue"
+      "type": "URL",
+      "color": "Blue",
+      "url": "/crm/contacts"
     },
     {
       "label": "线索",
-      "type": "DocType",
-      "link_to": "CRM Lead",
-      "doc_view": "List",
-      "color": "Blue"
+      "type": "URL",
+      "color": "Blue",
+      "url": "/crm/leads"
     },
     {
       "label": "商机",
-      "type": "DocType",
-      "link_to": "CRM Deal",
-      "doc_view": "List",
-      "color": "Blue"
+      "type": "URL",
+      "color": "Blue",
+      "url": "/crm/deals"
     }
   ],
   "charts": [],
