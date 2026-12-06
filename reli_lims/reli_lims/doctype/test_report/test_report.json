@@ -119,6 +119,7 @@
       "label": "检测委托单",
       "fieldtype": "Link",
       "options": "Test Request",
+      "search_index": 1,
       "read_only": 1
     }
   ],

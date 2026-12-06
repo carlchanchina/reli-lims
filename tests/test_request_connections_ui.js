@@ -62,16 +62,20 @@ test('list view keeps a partial source readable instead of calling it sourceless
     const settings = list_settings();
     const from_order = {quotation: '', sales_order: 'SO-0001'};
     assert.doesNotMatch(settings.formatters.quotation('', {}, from_order), /无来源/);
-    assert.equal(settings.formatters.sales_order('SO-0001', {}, from_order), 'SO-0001');
+    assert.match(settings.formatters.sales_order('SO-0001', {fieldname: 'sales_order'}, from_order),
+        /data-filter="sales_order,=,SO-0001"/);
     const quoted = {quotation: 'QT-0001', sales_order: ''};
-    assert.equal(settings.formatters.quotation('QT-0001', {}, quoted), 'QT-0001');
+    assert.match(settings.formatters.quotation('QT-0001', {fieldname: 'quotation'}, quoted), /data-filter="quotation,=,QT-0001"/);
     assert.doesNotMatch(settings.formatters.sales_order('', {}, quoted), /无来源/);
 });
 
-test('list view escapes source names before rendering', () => {
+test('list view keeps the clickable source filter and escapes it', () => {
     const settings = list_settings();
-    assert.equal(settings.formatters.quotation('<b>QT</b>', {}, {quotation: '<b>QT</b>'}),
-        '&lt;b&gt;QT&lt;/b&gt;');
+    const html = settings.formatters.quotation('<b>QT</b>', {fieldname: 'quotation'},
+        {quotation: '<b>QT</b>'});
+    assert.match(html, /class="filterable ellipsis"/);
+    assert.match(html, /data-filter="quotation,=,&lt;b&gt;QT&lt;\/b&gt;"/);
+    assert.doesNotMatch(html, /<b>QT<\/b>/);
 });
 
 test('source-less draft shows no source buttons and raises nothing', () => {

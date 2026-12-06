@@ -2,19 +2,20 @@
 
 `Test Request` already stores `quotation` / `sales_order`, but a DocType Link
 row needs the field on the *linked* doctype, so the commercial documents carry
-one read-only index field that points back at the request.
+one read-only, hidden index field that points back at a request.
 
 A source document may legitimately own more than one request (split groups,
-partial capacity), and a Link field holds a single value. The index therefore
-records the first request only and is never overwritten: it is navigation, not
-business state. The request itself keeps the authoritative `quotation` /
-`sales_order` values.
+partial capacity) while the index holds a single value. The index therefore
+always names the earliest *surviving* request of that source: it is navigation,
+not business state. The request itself keeps the authoritative `quotation` /
+`sales_order` values, and the index never shadows them.
 """
 import frappe
 
 SOURCE_FIELD = "custom_reli_test_request"
 # Request field that names the source document, in DocType Link order.
 SOURCE_FIELDS = (("Quotation", "quotation"), ("Sales Order", "sales_order"))
+SOURCE_DOCTYPE_FIELDS = dict(SOURCE_FIELDS)
 
 
 def source_field():
@@ -22,8 +23,8 @@ def source_field():
     return {
         "fieldname": SOURCE_FIELD, "label": "关联检测委托", "fieldtype": "Link",
         "options": "Test Request", "read_only": 1, "allow_on_submit": 1,
-        "no_copy": 1, "print_hide": 1,
-        "description": "上游单据指向首张委托，仅供 DocType Link 导航；同一来源产生多张委托时以委托单为准。",
+        "no_copy": 1, "print_hide": 1, "hidden": 1, "search_index": 1,
+        "description": "上游单据指向首张仍存在的委托，仅供 DocType Link 导航；权威来源关系在委托单上。",
     }
 
 
@@ -38,12 +39,31 @@ def _has_index(doctype):
     return bool(frappe.db.has_column(doctype, SOURCE_FIELD))
 
 
-def sync_sources(doc, previous=None):
-    """Index the request on its sources, and drop stale indexes it left behind.
+def first_request(doctype, name, exclude=None):
+    """Earliest surviving request of a source document, in creation order."""
+    filters = {SOURCE_DOCTYPE_FIELDS[doctype]: name}
+    if exclude:
+        filters["name"] = ("!=", exclude)
+    rows = frappe.get_all("Test Request", filters=filters, pluck="name",
+                          order_by="creation asc", limit=1)
+    return rows[0] if rows else None
 
-    Never steals an index that already points at another request, and never
-    writes when the commercial document is out of reach.
-    """
+
+def _write(doctype, name, value, expected):
+    """Compare-and-set the index; `expected` keeps concurrent claims apart."""
+    frappe.db.sql(
+        f"""update `tab{doctype}` set `{SOURCE_FIELD}`=%s
+        where name=%s and ifnull(`{SOURCE_FIELD}`, '')=%s""",
+        (value, name, expected or ""))
+
+
+def _settle(doctype, name, expected, exclude=None):
+    """Repoint a source at its earliest surviving request, or clear the index."""
+    _write(doctype, name, first_request(doctype, name, exclude), expected)
+
+
+def sync_sources(doc, previous=None):
+    """Index the request on its sources, and settle indexes it left behind."""
     current = source_names(doc)
     stale = source_names(previous) if previous is not None else {}
 
@@ -51,27 +71,42 @@ def sync_sources(doc, previous=None):
         if current.get(doctype) == name or not _has_index(doctype):
             continue
         if frappe.db.get_value(doctype, name, SOURCE_FIELD) == doc.name:
-            frappe.db.set_value(doctype, name, SOURCE_FIELD, None, update_modified=False)
+            _settle(doctype, name, doc.name, exclude=doc.name)
 
     for doctype, name in current.items():
+        if _has_index(doctype):
+            _write(doctype, name, doc.name, expected="")
+
+
+def after_delete(doc):
+    """Only drafts are deletable; never let a source point at a deleted row."""
+    for doctype, name in source_names(doc).items():
         if not _has_index(doctype):
             continue
-        if not frappe.db.get_value(doctype, name, SOURCE_FIELD):
-            frappe.db.set_value(doctype, name, SOURCE_FIELD, doc.name, update_modified=False)
+        if frappe.db.get_value(doctype, name, SOURCE_FIELD) == doc.name:
+            _settle(doctype, name, doc.name)
 
 
 def after_migrate():
-    """Fill the index for requests that predate it; only ever fills blanks."""
+    """Backfill the index and repair values left dangling by older deletes."""
     for doctype, fieldname in SOURCE_FIELDS:
-        if not frappe.db.has_column(doctype, SOURCE_FIELD):
+        if not _has_index(doctype):
             continue
-        # REQ-{#####} 顺序命名，min(name) 即该来源下的首张委托。
-        frappe.db.sql(
-            f"""update `tab{doctype}` source
-            join (select `{fieldname}` as source_name, min(name) as first_request
-                  from `tabTest Request`
-                  where ifnull(`{fieldname}`, '') != '' group by `{fieldname}`) first_link
-              on first_link.source_name = source.name
-            set source.`{SOURCE_FIELD}` = first_link.first_request
-            where ifnull(source.`{SOURCE_FIELD}`, '') = ''""")
+        seen = set()
+        rows = frappe.get_all("Test Request", filters={fieldname: ("is", "set")},
+                              fields=["name", fieldname], order_by="creation asc",
+                              limit_page_length=0)
+        for row in rows:
+            source = row.get(fieldname)
+            if source in seen:
+                continue
+            seen.add(source)
+            _write(doctype, source, row.get("name"), expected="")
+        for row in frappe.db.sql(
+                f"""select source.name, source.`{SOURCE_FIELD}`
+                from `tab{doctype}` source
+                left join `tabTest Request` request on request.name = source.`{SOURCE_FIELD}`
+                where ifnull(source.`{SOURCE_FIELD}`, '') != '' and request.name is null""",
+                as_dict=True):
+            _settle(doctype, row.get("name"), row.get(SOURCE_FIELD))
     frappe.clear_cache()

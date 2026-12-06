@@ -122,6 +122,11 @@ class TestRequest(Document):
         from reli_lims.request_links import sync_sources
         sync_sources(self, self.get_doc_before_save())
 
+    def after_delete(self):
+        # 草稿可删；上游索引不能因此悬挂在已删除的委托上。
+        from reli_lims.request_links import after_delete
+        after_delete(self)
+
     def before_update_after_submit(self):
         frappe.throw(_('已确认的检测委托内容不可修改。'))
 
