@@ -54,6 +54,8 @@ class TestCrmNavigation(unittest.TestCase):
         self.assertEqual(list_route('Opportunity'), '/crm/deals')
         self.assertEqual(list_route('CRM Lead'), '/crm/leads')
         self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
+        self.assertEqual(doc_route('CRM Organization', '示例企业'),
+                         '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')
         self.assertEqual(list_route('Contact'), '/crm/contacts')
         self.assertEqual(doc_route('CRM Deal', 'D-001'), '/crm/deals/D-001')
         self.assertEqual(doc_route('CRM Deal', '商机 / A'), '/crm/deals/%E5%95%86%E6%9C%BA%20%2F%20A')

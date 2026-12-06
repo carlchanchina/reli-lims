@@ -259,6 +259,15 @@ class FulfillmentCapacity(unittest.TestCase):
             self.assertIn("超过报价数量", str(caught.exception))
             self.assertIn("CAPACITY_CONFLICT", str(caught.exception))
 
+    def test_order_capacity_keeps_bare_machine_code_for_the_portal(self):
+        """销售订单路径给门户按码回 409，文案不能被顺手中文化。"""
+        with module("quotation_origin") as (api, frappe):
+            self.prepare(frappe)
+            doc = Row(name="SO-new", items=[Row(quotation_item="LINE-1", qty=11)])
+            with self.assertRaises(ValueError) as caught:
+                api.validate_order_capacity(doc)
+            self.assertEqual(str(caught.exception), "CAPACITY_CONFLICT")
+
 
 if __name__ == "__main__":
     unittest.main()
