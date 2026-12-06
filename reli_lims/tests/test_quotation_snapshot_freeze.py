@@ -27,8 +27,8 @@ class TestQuotationSnapshotFreeze(IntegrationTestCase):
             doctype="Customer", customer_name=f"快照客户 {token}",
             customer_type="Company", customer_group=group.name, territory="All Territories",
         )).insert()
-        self.project = frappe.get_doc(doctype="Test Project", project_name=f"快照检测 {token}").insert()
-        self.project_b = frappe.get_doc(doctype="Test Project", project_name=f"改归类 {token}").insert()
+        self.project = frappe.get_doc(doctype="Test Item Catalog", project_name=f"快照检测 {token}").insert()
+        self.project_b = frappe.get_doc(doctype="Test Item Catalog", project_name=f"改归类 {token}").insert()
         self.standard = frappe.get_doc(dict(
             doctype="Test Standard", standard_code=f"S-{token}", title="Snapshot standard",
             version="1", basis_type="国家标准", status="Active",

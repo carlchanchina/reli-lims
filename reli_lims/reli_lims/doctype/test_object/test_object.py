@@ -2,7 +2,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from reli_lims.reli_lims.doctype.test_project.test_project import project_key
+from reli_lims.reli_lims.doctype.test_item_catalog.test_item_catalog import project_key
 
 
 class TestObject(Document):

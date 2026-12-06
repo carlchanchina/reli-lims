@@ -15,7 +15,7 @@
 
 ## 1.2 reli-lims：27 个 DocType
 
-主数据/技术能力层：`Capability Source`、`Capability Source Status`、`Capability Upload`、`Laboratory Capability`、`Laboratory Profile`、`Laboratory Equipment Scope`(child)、`Test Project`、`Test Project Object`(child)、`Test Project Standard`(child)、`Test Object`、`Test Standard`、`Test Method`。
+主数据/技术能力层：`Capability Source`、`Capability Source Status`、`Capability Upload`、`Laboratory Capability`、`Laboratory Profile`、`Laboratory Equipment Scope`(child)、`Test Item Catalog`、`Test Item Catalog Object`(child)、`Test Item Catalog Standard`(child)、`Test Object`、`Test Standard`、`Test Method`。
 
 商业/报价层：无自有 DocType，全部扩展现有 ERPNext 单据（`Quotation`、`Quotation Item`、`Sales Order`、`Sales Order Item`、`Item` 通过自定义字段接入）。
 

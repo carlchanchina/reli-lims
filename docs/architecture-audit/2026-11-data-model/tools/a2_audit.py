@@ -12,7 +12,7 @@ R["caps_no_lab"]=sum(1 for c in caps if not c.laboratory)
 R["caps_published"]=sum(1 for c in caps if c.published)
 R["labs"]=frappe.db.sql("select name from `tabLaboratory Profile`",pluck=True)
 
-projs=frappe.db.sql("select name, project_name, normalized_name, classification_status, condition_template from `tabTest Project`",as_dict=True)
+projs=frappe.db.sql("select name, project_name, normalized_name, classification_status, condition_template from `tabTest Item Catalog`",as_dict=True)
 R["proj_total"]=len(projs)
 R["proj_no_cap"]=sorted(p["name"] for p in projs if not any(c.test_project==p["name"] for c in caps))
 
@@ -26,8 +26,8 @@ for p in projs:
     labs=sorted({c.laboratory for c in cs if c.laboratory})
     stds=sorted({c.test_standard for c in cs if c.test_standard})
     objs=sorted({c.test_object for c in cs if c.test_object})
-    ch_std=set(frappe.db.sql("select test_standard from `tabTest Project Standard` where parent=%s and ifnull(test_standard,'')!=''",p["name"],pluck=True))
-    ch_obj=set(frappe.db.sql("select test_object from `tabTest Project Object` where parent=%s and ifnull(test_object,'')!=''",p["name"],pluck=True))
+    ch_std=set(frappe.db.sql("select test_standard from `tabTest Item Catalog Standard` where parent=%s and ifnull(test_standard,'')!=''",p["name"],pluck=True))
+    ch_obj=set(frappe.db.sql("select test_object from `tabTest Item Catalog Object` where parent=%s and ifnull(test_object,'')!=''",p["name"],pluck=True))
     per_lab={}
     for c in cs:
         d=per_lab.setdefault(c.laboratory or "(none)",{"std":set(),"obj":set(),"n":0})

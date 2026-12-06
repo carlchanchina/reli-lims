@@ -115,10 +115,10 @@ def ensure_masters():
                               "notes": "开发站流程验收专用；不代表 CNAS 认可范围，禁止对外签发。"})
         doc.insert(ignore_permissions=True)
         standard = doc.name
-    project = frappe.db.get_value("Test Project", {"project_name": DEMO_PROJECT})
+    project = frappe.db.get_value("Test Item Catalog", {"project_name": DEMO_PROJECT})
     if not project:
         project = frappe.get_doc({
-            "doctype": "Test Project", "project_name": DEMO_PROJECT, "normalized_name": DEMO_PROJECT,
+            "doctype": "Test Item Catalog", "project_name": DEMO_PROJECT, "normalized_name": DEMO_PROJECT,
             "category": "环境试验", "classification_status": "已归类", "active": 1,
             "description": "开发站演示项目，用于正式受理与执行链路验收。",
             "condition_template": json.dumps(CONDITION_SCHEMA, ensure_ascii=False),

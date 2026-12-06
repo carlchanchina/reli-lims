@@ -36,7 +36,7 @@ def _state(capability, standard, laboratory, source, source_state):
         return "withdrawn"
     if expiry and getdate(expiry) < current:
         return "expired"
-    if not frappe.db.get_value("Test Project", capability.test_project, "active"):
+    if not frappe.db.get_value("Test Item Catalog", capability.test_project, "active"):
         return "withdrawn"
     return "eligible"
 
@@ -144,7 +144,7 @@ def changed(doc, method=None):
         names = [doc.name]
     else:
         field = {"Test Standard": "test_standard", "Laboratory Profile": "laboratory",
-                 "Capability Source": "source", "Test Project": "test_project"}.get(doc.doctype)
+                 "Capability Source": "source", "Test Item Catalog": "test_project"}.get(doc.doctype)
         if not field:
             return
         names = frappe.get_all("Laboratory Capability", filters={field: doc.name}, pluck="name", order_by="name")

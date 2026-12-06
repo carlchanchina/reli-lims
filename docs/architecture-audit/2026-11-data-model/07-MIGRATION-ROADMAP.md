@@ -18,7 +18,7 @@
 
 1. **冻结三列**（必做，1 处）：`capability_quotation.validate` 中 `:111-115` 的覆写改为"仅当行内为空时回填"，已写入的值不再覆盖。同时给 `custom_reli_configuration` 增加 `snapshot_at` 与 `capability_modified` 时间戳，便于追溯。
 2. **写入即快照**（必做）：`prepare_lines` 生成行时一次性写全三列 + 配置 + `item_name`，`validate` 只校验不重写。
-3. **脏数据隔离**（低成本）：给 `Test Project` 加 `demo_only`（Check，默认 0），把 `TPR-01440`/`TPR-01541` 标出，目录与统计过滤；`TPR-01353` 名称拆分/别名修正在字典层处理。
+3. **脏数据隔离**（低成本）：给 `Test Item Catalog` 加 `demo_only`（Check，默认 0），把 `TPR-01440`/`TPR-01541` 标出，目录与统计过滤；`TPR-01353` 名称拆分/别名修正在字典层处理。
 4. **跨实验室提示**（只读逻辑）：能力中心在项目详情里显示"本项目由 N 个实验室并集构成，无单一实验室覆盖全部标准"，仅提示，不阻断。
 5. **孤儿商品补溯源**：`publish`/保存时若 `custom_reli_service_capability` 为空，写入推算出来的首个能力并记 `source_inferred=1`。
 6. **索引**（可选，DDL，需单独批准）：`tabItem(custom_reli_test_project)` 普通索引。当前表小，不紧急。
@@ -30,7 +30,7 @@
 
 ## 阶段 2（规格模板，3-4 周，仍不建表）
 
-1. `Test Project.condition_template` 扩展为多规格 JSON（`[{spec_key, object_scope, standard_scope, conditions, equipment}]`）。
+1. `Test Item Catalog.condition_template` 扩展为多规格 JSON（`[{spec_key, object_scope, standard_scope, conditions, equipment}]`）。
 2. Desk 能力中心增加"项目规格"视图（读 JSON，不写新表）。
 3. 报价 `build_configuration` 支持按 `spec_key` 取模板，条件默认值来自规格。
 4. 价格仍走 ERPNext，但规格可绑定 `Item Price` 的 price list（一规格一 Item 或一 Item 多规格，用属性区分）。

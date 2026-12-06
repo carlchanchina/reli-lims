@@ -3,7 +3,7 @@ import frappe
 from frappe import _
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
-from reli_lims.reli_lims.doctype.test_project.test_project import project_key
+from reli_lims.reli_lims.doctype.test_item_catalog.test_item_catalog import project_key
 
 BASIS_TYPES = ("国家标准", "行业标准", "国际标准", "企业标准", "实验室方法", "其他方法文件")
 
@@ -53,7 +53,7 @@ def ensure_custom_fields():
     _ensure_field("Item", "custom_reli_service_capability", label="能力目录生成来源", fieldtype="Link",
                   options="Laboratory Capability", insert_after="custom_reli_test_method", read_only=1)
     _ensure_field("Item", "custom_reli_test_project", label="检测项目", fieldtype="Link",
-                  options="Test Project", insert_after="custom_reli_service_capability")
+                  options="Test Item Catalog", insert_after="custom_reli_service_capability")
     _ensure_field("Item", "custom_reli_business_relations", label="关联检测项目", fieldtype="HTML",
                   insert_after="custom_reli_test_project")
     _ensure_field("Quotation", "custom_reli_details", label="检测项目明细", fieldtype="HTML", insert_after="items")
@@ -62,7 +62,7 @@ def ensure_custom_fields():
     _ensure_field("Quotation Item", "custom_reli_configuration", label="检测条件快照", fieldtype="JSON",
                   insert_after="custom_reli_capability", read_only=1)
     _ensure_field("Quotation Item", "custom_reli_test_project", label="检测项目", fieldtype="Link",
-                  options="Test Project", insert_after="custom_reli_configuration", read_only=1)
+                  options="Test Item Catalog", insert_after="custom_reli_configuration", read_only=1)
     _ensure_field("Quotation Item", "custom_reli_test_object", label="检测对象", fieldtype="Link",
                   options="Test Object", insert_after="custom_reli_test_project", read_only=1)
     _ensure_field("Quotation Item", "custom_reli_test_standard", label="检测依据", fieldtype="Link",
@@ -74,9 +74,9 @@ def after_migrate():
 
 
 def ensure_project_relations(project_name, standard=None, test_object=None):
-    if not project_name or not frappe.db.exists("Test Project", project_name):
+    if not project_name or not frappe.db.exists("Test Item Catalog", project_name):
         return
-    project = frappe.get_doc("Test Project", project_name)
+    project = frappe.get_doc("Test Item Catalog", project_name)
     changed = False
     if standard and not any(row.test_standard == standard for row in project.standards):
         project.append("standards", {"test_standard": standard})
@@ -92,9 +92,9 @@ def ensure_project_relations(project_name, standard=None, test_object=None):
 @frappe.whitelist()
 def dashboard():
     """Small, permission-aware overview for the unified capability workspace."""
-    project_total = frappe.db.count("Test Project")
-    classified = frappe.db.count("Test Project", {"classification_status": "已归类"})
-    pending = frappe.db.count("Test Project", {"classification_status": "待分类"})
+    project_total = frappe.db.count("Test Item Catalog")
+    classified = frappe.db.count("Test Item Catalog", {"classification_status": "已归类"})
+    pending = frappe.db.count("Test Item Catalog", {"classification_status": "待分类"})
     object_total = frappe.db.count("Test Object")
     standard_total = frappe.db.count("Test Standard")
     laboratory_total = frappe.db.count("Laboratory Profile")
@@ -133,7 +133,7 @@ def projects(text=None, category=None, offset=0):
         term = f"%{str(text)[:100]}%"
         or_filters = [[field, "like", term] for field in ("project_name", "category", "aliases", "description")]
     rows = frappe.get_list(
-        "Test Project", filters=filters, or_filters=or_filters,
+        "Test Item Catalog", filters=filters, or_filters=or_filters,
         fields=["name", "project_name", "category", "classification_status", "aliases", "description", "active"],
         order_by="project_name asc, name asc", start=max(0, int(offset)), page_length=31,
     )
@@ -165,7 +165,7 @@ def objects(text=None, offset=0):
     )
     for row in rows:
         row["capability_count"] = frappe.db.count("Laboratory Capability", {"test_object": row.name})
-        row["project_count"] = frappe.db.count("Test Project Object", {"test_object": row.name})
+        row["project_count"] = frappe.db.count("Test Item Catalog Object", {"test_object": row.name})
     groups = {}
     for row in rows:
         groups.setdefault(row.category or "未分类", []).append(row)
@@ -183,7 +183,7 @@ def standards(text=None, offset=0):
         order_by="standard_code asc, version asc", start=max(0, int(offset)), page_length=31,
     )
     for row in rows[:30]:
-        row["project_count"] = frappe.db.count("Test Project Standard", {"test_standard": row.name})
+        row["project_count"] = frappe.db.count("Test Item Catalog Standard", {"test_standard": row.name})
         row["capability_count"] = frappe.db.count("Laboratory Capability", {"test_standard": row.name})
     return {"rows": rows[:30], "has_more": len(rows) > 30}
 
@@ -220,7 +220,7 @@ def service_items(text=None, project=None, offset=0):
         order_by="item_name asc", start=max(0, int(offset)), page_length=31,
     )
     for row in rows[:30]:
-        row["project_label"] = frappe.db.get_value("Test Project", row.get("custom_reli_test_project"), "project_name")
+        row["project_label"] = frappe.db.get_value("Test Item Catalog", row.get("custom_reli_test_project"), "project_name")
     return {"rows": rows[:30], "has_more": len(rows) > 30}
 
 
@@ -240,7 +240,7 @@ def laboratory_details(laboratory):
         order_by="name asc", page_length=50,
     )
     for row in capabilities:
-        row["project_label"] = frappe.db.get_value("Test Project", row.get("test_project"), "project_name")
+        row["project_label"] = frappe.db.get_value("Test Item Catalog", row.get("test_project"), "project_name")
         row["object_label"] = frappe.db.get_value("Test Object", row.get("test_object"), "object_name") or row.product_scope
         row["standard_label"] = frappe.db.get_value("Test Standard", row.get("test_standard"), "full_name")
     sources = frappe.get_list(
@@ -254,7 +254,7 @@ def laboratory_details(laboratory):
         fields=["name", "item_code", "item_name", "custom_reli_test_project"], order_by="item_name asc", page_length=100,
     ) if project_names else []
     for row in items:
-        row["project_label"] = frappe.db.get_value("Test Project", row.custom_reli_test_project, "project_name")
+        row["project_label"] = frappe.db.get_value("Test Item Catalog", row.custom_reli_test_project, "project_name")
     return dict(capabilities=capabilities, sources=sources, items=items,
                 counts={"capabilities": capability_total, "sources": frappe.db.count("Capability Source", {"laboratory": laboratory}),
                         "items": len(items),
@@ -283,7 +283,7 @@ def source_details(source):
 @frappe.whitelist(methods=["POST"])
 def reassign_capabilities(names, test_project):
     frappe.only_for(("System Manager", "Lab Manager"))
-    project = frappe.get_doc("Test Project", test_project)
+    project = frappe.get_doc("Test Item Catalog", test_project)
     project.check_permission("read")
     names = frappe.parse_json(names)
     if not isinstance(names, list) or not 1 <= len(names) <= 100:

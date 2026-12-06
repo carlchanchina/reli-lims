@@ -11,7 +11,7 @@ def service_display(row):
     name = row.get('item_name')
     if row.get('custom_reli_test_project'):
         name = frappe.db.get_value(
-            'Test Project', row.get('custom_reli_test_project'), 'project_name'
+            'Test Item Catalog', row.get('custom_reli_test_project'), 'project_name'
         ) or name
     name = name or row.get('item_code')
     if not row.get('custom_reli_capability'):

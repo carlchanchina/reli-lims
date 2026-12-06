@@ -33,7 +33,7 @@
     {
       "type": "Link",
       "link_type": "DocType",
-      "link_to": "Test Project",
+      "link_to": "Test Item Catalog",
       "label": "检测项目"
     },
     {
@@ -102,7 +102,7 @@
     {
       "label": "新增检测项目",
       "type": "DocType",
-      "link_to": "Test Project",
+      "link_to": "Test Item Catalog",
       "doc_view": "New",
       "color": "Green"
     },

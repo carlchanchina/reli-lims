@@ -3,22 +3,22 @@
   "doctype": "DocType",
   "editable_grid": 1,
   "engine": "InnoDB",
-  "field_order": ["test_standard", "basis_type"],
+  "field_order": ["test_object", "category"],
   "fields": [
     {
-      "fieldname": "test_standard",
+      "fieldname": "test_object",
       "fieldtype": "Link",
       "in_list_view": 1,
-      "label": "检测依据（标准/方法）",
-      "options": "Test Standard",
+      "label": "检测对象",
+      "options": "Test Object",
       "reqd": 1
     },
     {
-      "fetch_from": "test_standard.basis_type",
-      "fieldname": "basis_type",
+      "fetch_from": "test_object.category",
+      "fieldname": "category",
       "fieldtype": "Data",
       "in_list_view": 1,
-      "label": "依据类型",
+      "label": "对象分类",
       "read_only": 1
     }
   ],
@@ -26,7 +26,7 @@
   "istable": 1,
   "links": [],
   "module": "Reli LIMS",
-  "name": "Test Project Standard",
+  "name": "Test Item Catalog Object",
   "permissions": [],
   "sort_field": "modified",
   "sort_order": "DESC"

@@ -1,5 +1,5 @@
 from frappe.model.document import Document
 
 
-class TestProjectObject(Document):
+class TestItemCatalogObject(Document):
     pass

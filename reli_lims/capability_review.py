@@ -143,7 +143,7 @@ def filter_options():
     frappe.has_permission("Laboratory Capability", "read", throw=True)
     laboratories = frappe.get_list("Laboratory Profile", fields=["name", "laboratory_name"],
                                   order_by="laboratory_name", limit_page_length=200)
-    projects = frappe.get_all("Test Project", fields=["name", "project_name"],
+    projects = frappe.get_all("Test Item Catalog", fields=["name", "project_name"],
                               order_by="project_name", limit_page_length=500)
     standards = frappe.get_all("Test Standard", fields=["name", "standard_code", "title"],
                                order_by="standard_code", limit_page_length=500)

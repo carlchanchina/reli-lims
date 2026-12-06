@@ -13,9 +13,9 @@
       │  capability_api.import_capability_source(source_name)
       ▼
 [Frappe] Laboratory Capability 逐行落库（cnas_scope_key = sha256(laboratory+item_code+standard_no+test_object+clause+limit_note+effective_date)）
-      │  patches/p16_test_project_dictionary.py 按归并键归入 Test Project
+      │  patches/p16_test_project_dictionary.py 按归并键归入 Test Item Catalog
       ▼
-[Frappe] Test Project (normalized_name + aliases) ← 人工归类/审核
+[Frappe] Test Item Catalog (normalized_name + aliases) ← 人工归类/审核
       │  capability_review.review / publish
       ▼
 [已发布能力]  → capability_api.get_bridge_eligibility → Bridge 校验
@@ -35,7 +35,7 @@
 归并发生在三个层次：
 
 1. **行级去重**：`cnas_scope_key` 对（实验室, 产品/项目代码, 标准号, 检测对象, 条款, 限制, 生效日期）做哈希，重复行不重复插入。
-2. **字典归并**：`Test Project.normalized_name = project_key(project_name)`；`test_project.py:43` 生成键，`51-69` 检查同名与别名冲突并 throw；`aliases` 容纳"高温试验/高温测试"这类同义写法的**人工声明**。
+2. **字典归并**：`Test Item Catalog.normalized_name = project_key(project_name)`；`test_project.py:43` 生成键，`51-69` 检查同名与别名冲突并 throw；`aliases` 容纳"高温试验/高温测试"这类同义写法的**人工声明**。
 3. **字典补丁**：`patches/p16_test_project_dictionary.py` 按 `normalized_name` 批量把能力挂到项目（`p16_test_project_dictionary.py:254` 用 `{"normalized_name": project_key(project_name)}` 查已有项目）。
 
 开发站实测：660 条能力 → 120 个项目，单项目最多 55 条能力、51 条标准、30 个对象；44 个对象、216 个标准作为共享字典。**这说明归并本身是成立的，代价是"项目 = 名称族"的语义，而不是"项目 = 可售规格"。**
@@ -45,7 +45,7 @@
 **不会丢**（保留在 `Laboratory Capability` 行上）：原始产品范围 `product_scope`、条款 `clause`、限制 `limitation`、生效日期、来源行号 `source_row`、来源批次 `source`、认可类型与证书号、`condition_schema`。
 
 **会丢/会糊**：
-1. **实验室维度**：项目子表 `Test Project Standard/Object` 没有 laboratory 字段。两家实验室共用一个项目时，子表变成两家并集——"A 实验室只做其中 3 个对象"这个事实在项目层消失。
+1. **实验室维度**：项目子表 `Test Item Catalog Standard/Object` 没有 laboratory 字段。两家实验室共用一个项目时，子表变成两家并集——"A 实验室只做其中 3 个对象"这个事实在项目层消失。
 2. **同义但未登记别名**：`project_key` 只做字符串归一（去空格/大小写/标点），"高温试验"与"高温环境试验"若未进 `aliases`，会分裂成两个项目 → 两个商品 → 报价体系分裂。
 3. **一个商品只能记一条来源能力**：`Item.custom_reli_service_capability` 是单值且 read_only，第一次生成时写入，多能力合并后无法回溯全部来源。
 

@@ -2,7 +2,7 @@
 import frappe
 from frappe import _
 
-from reli_lims.reli_lims.doctype.test_project.test_project import project_key
+from reli_lims.reli_lims.doctype.test_item_catalog.test_item_catalog import project_key
 
 
 def _has_table(table):
@@ -12,7 +12,7 @@ def _has_table(table):
 def _legacy_project_targets():
     if not _has_table("tabDetection Project"):
         return {}
-    projects = frappe.get_all("Test Project", fields=["name", "project_name"])
+    projects = frappe.get_all("Test Item Catalog", fields=["name", "project_name"])
     by_key = {project_key(row.project_name): row.name for row in projects}
     return {
         row.name: by_key.get(project_key(row.project_name))

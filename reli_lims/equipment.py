@@ -74,7 +74,7 @@ def validate_execution(doc, method=None):
 
 @frappe.whitelist()
 def available(test_project, capability=None, text=None, start=0):
-    frappe.get_doc("Test Project", test_project).check_permission("read")
+    frappe.get_doc("Test Item Catalog", test_project).check_permission("read")
     names = frappe.get_all("Laboratory Equipment Scope", filters={"test_project": test_project, "parenttype": "Asset"},
         fields=["parent", "capability"])
     selected = [r.parent for r in names if not capability or not r.capability or r.capability == capability]

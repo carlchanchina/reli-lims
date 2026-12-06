@@ -95,7 +95,7 @@ Object.assign(reli_lims.capabilities, {
                 }
             }
             for (const [doctype, name, label] of [
-                ["Test Project", row.test_project, "查看检测项目"],
+                ["Test Item Catalog", row.test_project, "查看检测项目"],
                 ["Test Object", row.test_object, "查看检测对象"],
                 ["Laboratory Capability", row.capability_id || (mode === "catalog" && row.name), "查看原始能力"],
                 ["Capability Source", row.source, "查看导入来源"],

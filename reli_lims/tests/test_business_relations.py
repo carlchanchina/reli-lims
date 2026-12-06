@@ -22,7 +22,7 @@ class TestBusinessRelations(IntegrationTestCase):
             category="轨道交通",
         ).insert()
         self.project = frappe.get_doc(
-            doctype="Test Project", project_name=f"关联关系检测项目 {suffix}",
+            doctype="Test Item Catalog", project_name=f"关联关系检测项目 {suffix}",
             category="力学试验", classification_status="已归类",
             standards=[{"test_standard": self.standard.name}],
             objects=[{"test_object": self.test_object.name}],
@@ -113,13 +113,13 @@ class TestBusinessRelations(IntegrationTestCase):
 
     def test_legacy_cleanup_is_idempotent_without_touching_business_data(self):
         before = (
-            frappe.db.count("Test Project"), frappe.db.count("Test Object"),
+            frappe.db.count("Test Item Catalog"), frappe.db.count("Test Object"),
             frappe.db.count("Test Standard"), frappe.db.count("Laboratory Capability"),
         )
         self.assertEqual(_cleanup(), {"items": 0, "capabilities": 0})
         self.assertEqual(_cleanup(), {"items": 0, "capabilities": 0})
         after = (
-            frappe.db.count("Test Project"), frappe.db.count("Test Object"),
+            frappe.db.count("Test Item Catalog"), frappe.db.count("Test Object"),
             frappe.db.count("Test Standard"), frappe.db.count("Laboratory Capability"),
         )
         self.assertEqual(before, after)

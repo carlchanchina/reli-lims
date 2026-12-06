@@ -104,7 +104,8 @@ Test Program Item Sample,项目样品分配,
 Test Report,检测报告,
 Test Reports,检测报告,
 Test Standard,检测依据（标准/方法）,
-Test Project,检测项目,
+Test Item Catalog,检测项目库,
+Test Item Catalogs,检测项目库,
 Test Object,检测对象,
 Test Request Item,委托检测项目,
 Test Request Sample,委托样品,
@@ -409,8 +410,8 @@ Excel,Excel 文件
 Revoked,已撤销
 Mercur Offer/Product ID,Mercur 商品标识
 Wiki Page ID,Wiki 页面标识
-Test Project Object,检测项目对象
-Test Project Standard,检测项目标准
+Test Item Catalog Object,检测项目对象
+Test Item Catalog Standard,检测项目标准
 Test Request Share Event,委托共享操作记录
 Capability Review Log,能力审核记录
 Review Log,审核记录

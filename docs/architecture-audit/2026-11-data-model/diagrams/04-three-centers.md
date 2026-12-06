@@ -12,7 +12,7 @@ graph TB
   subgraph CapPages["能力中心页面与动作"]
     HUB["Page: reli_capability_hub<br/>未归类能力 / 服务商品计数"]
     REVIEW["能力审核<br/>capability_review.search / review / publish"]
-    CAT["字典<br/>Test Project / Test Object / Test Standard"]
+    CAT["字典<br/>Test Item Catalog / Test Object / Test Standard"]
     SRC["能力来源<br/>Capability Source / Capability Upload"]
   end
 

@@ -10,7 +10,7 @@
 | `Capability Upload` | 已实现 | **保留** | 上传请求幂等壳，与 Source 分工清楚 |
 | `Laboratory Capability` | 已实现 | **保留为唯一事实层** | 条款/限制/条件/来源行都在这里 |
 | `Test Object` / `Test Standard` | 已实现 | **保留** | 共享字典，去重价值高 |
-| `Test Project` | 已实现 | **保留，但重新定义**：能力归并单元，**不承载价格、不冒充商品** | 现在被当成"商品的原型"，才产生 1:1 硬绑 |
+| `Test Item Catalog` | 已实现 | **保留，但重新定义**：能力归并单元，**不承载价格、不冒充商品** | 现在被当成"商品的原型"，才产生 1:1 硬绑 |
 | `Test Method` | 旧字典 | **降级为历史兼容**，新流程一律用 Project + Standard | 与 Project 概念重叠（自带 project/standard/asset） |
 | `Item.custom_reli_test_method` | 兼容字段 | **冻结**（不再写新数据） | 旧数据引用 |
 | `Item` | ERPNext 原生 | **保留，但只做商业载体** | 库存/税务/价目表/订单都靠它，不该替换 |
@@ -18,14 +18,14 @@
 | `Service Offering` | **PROPOSED** | **建议不建** | 与 Item 职责重复；商城侧已有 Medusa Offer |
 | `Pricing Rule` | ERPNext 原生 | **复用**（若需按规格定价，用 `Item Price` + 规格维度或自定义价目视图） | 不另建价格体系 |
 | `Quotation Item` 快照 | 已实现（半） | **改造**：三列字典改为写入时冻结 | 见 5.7 |
-| `Test Project Standard/Object` | child，无实验室维度 | **改造**：加 `laboratory` 维度，或改为"按实验室视图" | 多实验室失真 |
+| `Test Item Catalog Standard/Object` | child，无实验室维度 | **改造**：加 `laboratory` 维度，或改为"按实验室视图" | 多实验室失真 |
 
 ## 6.2 关系调整（谁该从单值变多值）
 
 | 关系 | 现状 | 建议 |
 |---|---|---|
-| `Item → Test Project` | 单值 Link，无唯一约束、无索引 | 改为 `Item → Service Specification → Test Project`；Item 不再直挂项目 |
-| `Test Project → 标准/对象` | 子表（无实验室） | 子表加实验室维度，或保留子表 + 新增"实验室范围视图" |
+| `Item → Test Item Catalog` | 单值 Link，无唯一约束、无索引 | 改为 `Item → Service Specification → Test Item Catalog`；Item 不再直挂项目 |
+| `Test Item Catalog → 标准/对象` | 子表（无实验室） | 子表加实验室维度，或保留子表 + 新增"实验室范围视图" |
 | `Laboratory Capability → Item` | 能力行被 Item 反向单值引用 | 由 Specification 承接，Item 通过发布映射关联 |
 | `Quotation Item → 字典` | 活引用（validate 时覆写） | 写入时冻结 |
 | 商品 ↔ 商城 Offer | `Mercur External Mapping` 单条映射 | 保留；Specification 映射到 Offer 的 `variant`/metadata |
@@ -57,7 +57,7 @@
 
 ### 推荐：**B 案，但分两步落地**
 
-- 第一步（不动 DocType）：把现有 `Test Project.condition_template` 升级为"规格模板集合"（JSON 里允许多个 `specification` 块），Desk 上用视图呈现"项目 → 规格"，报价仍走 `capability`。
+- 第一步（不动 DocType）：把现有 `Test Item Catalog.condition_template` 升级为"规格模板集合"（JSON 里允许多个 `specification` 块），Desk 上用视图呈现"项目 → 规格"，报价仍走 `capability`。
 - 第二步（验证后再建表）：新 `Service Specification` DocType（`project / object_scope / standard_scope / condition_template / equipment_constraint / laboratory_scope / pricing_mode`），`Item` 增加 `custom_reli_specification` Link；`Item.custom_reli_test_project` 降级为派生字段。
 - 不建议一次性重构：现有 660 条能力、120 个项目、9 个商品和 35 张历史报价都依赖当前路径。
 
@@ -93,7 +93,7 @@
 |---|---|---|---|
 | 一个项目的规格多样性 | 74 个多能力项目中 72 个标准 ≥2、43 个限制文本 ≥2 | A 案只能给一个价，无法区分 | B 案可直接承载 |
 | 典型项目 | 高温试验 `TPR-01355`：35 标准 / 21 对象 / 20 种限制，箱体口径 `≤+140°C` 与 `≤+150°C` 并存 | 一个 `rate` 表达不了 | 规格按"箱体+温度+标准"切分 |
-| 项目是否已有规格容器 | `Test Project.condition_template` 已是数组，但 **118/120 为 `[]`**，仅 2 个有内容 | — | **结构可复用，数据需回填** |
+| 项目是否已有规格容器 | `Test Item Catalog.condition_template` 已是数组，但 **118/120 为 `[]`**，仅 2 个有内容 | — | **结构可复用，数据需回填** |
 | 条件 schema | **仅 3/660** 能力有 `condition_schema` | 报价条件几乎无法校验 | 回填后才能做条件化规格 |
 | 价格载体 | `Item Price` 仅 4 条；`standard_rate` 9 条全 0 | 价格未体系化 | 可复用 `Item Price` + `Pricing Rule` 的 item/条件维度 |
 | 跨实验室 | `TPR-01365`、`TPR-01374` 并集不可被单实验室覆盖 | 无实验室维度 → 可售范围虚高 | 规格可加 `laboratory_scope` |

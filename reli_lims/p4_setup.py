@@ -11,7 +11,7 @@ TYPES = "\n检测服务\n普通服务\n实物商品"
 CATEGORIES = "\n" + "\n".join(EQUIPMENT_CATEGORIES)
 TECHNICAL = {
     "custom_reli_capability": ("检测能力", "Link", "Laboratory Capability"),
-    "custom_reli_test_project": ("检测项目", "Link", "Test Project"),
+    "custom_reli_test_project": ("检测项目", "Link", "Test Item Catalog"),
     "custom_reli_test_object": ("检测对象", "Link", "Test Object"),
     "custom_reli_test_standard": ("检测依据", "Link", "Test Standard"),
     "custom_reli_configuration": ("技术条件快照", "JSON", None),

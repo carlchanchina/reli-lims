@@ -1,4 +1,4 @@
-frappe.ui.form.on("Test Project", {
+frappe.ui.form.on("Test Item Catalog", {
     refresh(frm) {
         if (reli_lims.relations.mount_project) {
             reli_lims.relations.mount_project(frm);

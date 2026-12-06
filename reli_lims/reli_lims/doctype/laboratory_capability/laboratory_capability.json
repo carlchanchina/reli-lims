@@ -54,7 +54,7 @@
       "fieldname": "test_project",
       "fieldtype": "Link",
       "label": "检测项目",
-      "options": "Test Project",
+      "options": "Test Item Catalog",
       "in_list_view": 1,
       "search_index": 1
     },

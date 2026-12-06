@@ -10,10 +10,10 @@
 |---|---|
 | Laboratory Capability | **660**（无空项目、无空实验室） |
 | 已发布 | **8**（CAP-01442、CAP-01491/92、CAP-01515/16、CAP-01532/33 + 1，全部属于 TPR-01440/TPR-01541 的演示项目） |
-| Test Project | **120**（全部已归类，且全部至少挂 1 条能力——无孤儿项目） |
+| Test Item Catalog | **120**（全部已归类，且全部至少挂 1 条能力——无孤儿项目） |
 | 实验室 | **3**：`sel_dev_cnas_L11464`（657 条，7 已发布）、`sel_demo_reliability_lab`（2 条）、`sel_p4_software_demo`（1 条） |
 | 每项目能力数 | min 1 / median 2 / mean 5.5 / **max 55** |
-| Test Project 条件模板 `condition_template` | 120 个都有值，但 **118 个是空数组 `[]`**，只有 2 个有真实结构 |
+| Test Item Catalog 条件模板 `condition_template` | 120 个都有值，但 **118 个是空数组 `[]`**，只有 2 个有真实结构 |
 | 能力 `condition_schema` | **仅 3 / 660** 有内容 |
 | 能力 `limitation`（限制范围） | **455 / 660** 有内容 |
 | 能力 `clause`（条款） | 仅 **20 / 660** 有内容 |
@@ -43,7 +43,7 @@ Top 10（按能力数）：
 | TPR-01314 | 尺寸检查 | 15 | 1 | 15 | 10 | 0 |
 | TPR-01330 | 绝缘电阻试验 | 15 | 1 | 15 | 8 | 0 |
 
-**子表是否是合法汇总？** 是。120 个项目中 `std_missing_in_child / std_extra_in_child / obj_missing_in_child / obj_extra_in_child` **全部为 0**，即 `Test Project Standard/Object` 恰好等于该项目所有能力的并集，没有孤儿条目、没有漏项。汇总逻辑本身是对的。
+**子表是否是合法汇总？** 是。120 个项目中 `std_missing_in_child / std_extra_in_child / obj_missing_in_child / obj_extra_in_child` **全部为 0**，即 `Test Item Catalog Standard/Object` 恰好等于该项目所有能力的并集，没有孤儿条目、没有漏项。汇总逻辑本身是对的。
 
 **但"并集"不等于"任一实验室能做到"**：2 个项目出现跨实验室不可覆盖：
 
@@ -70,11 +70,11 @@ Top 10（按能力数）：
 - 能力 **35** 条，**35 个不同标准**，**21 个对象**，**20 种不同限制文本**，31 种不同 `capability_scope`，条款 4 种。
 - 限制文本长这样（真实原文）：`只测:容积≤72m³ ,温度≤+100°C;容积≤3.9m³ ,温度≤+140°C;容积≤1m³ ,温度≤+175°C。`
   同一项目内即有 `≤+140°C` 与 `≤+150°C` 两种箱体口径（CAP-00738/00739 vs CAP-00740/00742），**箱体尺寸直接决定能否接单**。
-- `condition_schema`：**0 条有内容**（35 条全空）；`Test Project.condition_template` 为 `[]`。
+- `condition_schema`：**0 条有内容**（35 条全空）；`Test Item Catalog.condition_template` 为 `[]`。
 - 商品：**0 个**；报价行：**0 条**。→ 最大的项目至今没有任何报价行为，说明"A 案 1:1"从未在这个项目上被真实使用过。
 - `温度循环`：无同名项目（相关的是 `湿热循环试验` 3 条、`交变湿热试验` 14 条），所以案例改用 `低温试验 TPR-01365`（40 条、2 实验室）与 `湿热试验 TPR-01349`（18 条、8 种限制）补证。
 
-## 8.6 Item ↔ Test Project 唯一性核对（不只凭数据推断）
+## 8.6 Item ↔ Test Item Catalog 唯一性核对（不只凭数据推断）
 
 | 层 | 事实 |
 |---|---|

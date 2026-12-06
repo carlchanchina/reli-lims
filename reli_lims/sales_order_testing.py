@@ -305,7 +305,7 @@ def prepare_lines(selections):
         project = capability.test_project
         result.append({
             "item_code": item.name,
-            "item_name": frappe.db.get_value("Test Project", project, "project_name"),
+            "item_name": frappe.db.get_value("Test Item Catalog", project, "project_name"),
             "uom": item.stock_uom,
             "description": description(config),
             "qty": 1,

@@ -48,7 +48,7 @@
 | 旧委托确认 | `REQ-01150` 的原确认指纹仍匹配 |
 | 实验设备快照 | 启用，校准有效期 2027-11-06，型号 P4-CHAMBER，序列号 P4-SOFTWARE-001，设备区及捕获时间已保存 |
 | 设备财务状态 | 演示 Asset 保留 Draft，实验设备启用状态单独记录 |
-| 现场总量 | Test Project 120、Test Object 44、Test Standard 216、Laboratory Capability 660、Asset 2、Workstation 0，含已有开发演示及本轮虚构对象 |
+| 现场总量 | Test Item Catalog 120、Test Object 44、Test Standard 216、Laboratory Capability 660、Asset 2、Workstation 0，含已有开发演示及本轮虚构对象 |
 
 完整机器审计见 [审计结果](p4/final-audit.json)。迁移仅为已有明确项目关联的非库存销售服务回填检测服务分类，原 CNAS 来源和公共项目映射保持可追溯。
 

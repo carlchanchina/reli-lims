@@ -5,7 +5,7 @@
 ## 根因与修复
 
 1. `Item.custom_reli_detection_project` 仍是 `options=Detection Project` 的真实 Link 自定义字段。即使隐藏和只读，Frappe 加载表单时仍解析目标 Meta，因目标 DocType 已退休而报错。清理 Patch 先验证旧 Item/能力关联已对应到正式项目，再删除无效字段及数据库列；没有通过隐藏字段规避错误。
-2. `Laboratory Capability.detection_project` 残留为数据库孤列，已移除。历史 `tabDetection Project` 的 124 行审计数据保留，正式业务主数据仍为现有 `Test Project`。
+2. `Laboratory Capability.detection_project` 残留为数据库孤列，已移除。历史 `tabDetection Project` 的 124 行审计数据保留，正式业务主数据仍为现有 `Test Item Catalog`。
 3. 关系面板的全局资源 Hook 使用了错误的 `public/js/...` URL；修正后又发现旧脚本调用 Desk 中不存在的 `frappe.ready`，导致关系渲染器未注册。改用 Frappe 哈希资源 `business_relations.bundle.js`，移除该调用，构建后的最终资源为 `business_relations.bundle.OVXBRK45.js`。
 4. “选项”来自安装的 Suite 应用 `suite/locale/zh.po` 对 `Item` / `Items` 的翻译。Reli LIMS 增加中文翻译并在 Desk 初始化时覆盖同源标签，处理库存/销售侧栏的链接及商品分组；不改 ERPNext 核心 DocType 名称、Item 编码或 Suite 源码。
 
@@ -14,17 +14,17 @@
 | 对象/字段 | 修复前 | 修复后 |
 | --- | --- | --- |
 | `Item.custom_reli_detection_project` | Link → 不存在的 `Detection Project`，隐藏、只读仍报错 | Custom Field、Meta 及数据库列均不存在 |
-| `Item.custom_reli_test_project` | Link → `Test Project`，业务关联已迁移 | 保留，显示项目中文名称，关联面板可点击进入项目 |
+| `Item.custom_reli_test_project` | Link → `Test Item Catalog`，业务关联已迁移 | 保留，显示项目中文名称，关联面板可点击进入项目 |
 | `Item.custom_reli_test_method` | Link → `Test Method` | 保留，标签为“原检测项目（兼容）” |
 | `Item.custom_reli_service_capability` | Link → `Laboratory Capability` | 保留，只读来源，不丢失能力 ID |
 | `Item.custom_reli_business_relations` | 无 | HTML，只读查询项目及对象、依据、能力、商品数量 |
 | `Laboratory Capability.detection_project` | 旧数据库孤列 | 删除，正式 `test_project` 保留 |
 | `Test Object.relations_html` | 缺少完整反向浏览 | 实时查询项目、依据、能力、实验室及商品；中文搜索、三维筛选、分页和跳转 |
-| `Test Project.relations_html` | 缺少完整能力/商品浏览 | 能力和服务商品列表；原对象和依据子表保留原生 Link |
+| `Test Item Catalog.relations_html` | 缺少完整能力/商品浏览 | 能力和服务商品列表；原对象和依据子表保留原生 Link |
 | `Test Standard.relations_html` | 缺少反向项目浏览 | 项目、能力、实验室及服务商品反向浏览 |
 | `tabDetection Project` | 124 行历史记录 | 仍为 124 行；无业务 DocType、业务入口或可编辑 Link |
 
-关联来自 `Test Project Object`、`Test Project Standard`、`Laboratory Capability` 和 Item 的正式项目 Link；不复制关联数据，不增加字典模型。`Test Method` 仍有兼容履约引用，继续保留。
+关联来自 `Test Item Catalog Object`、`Test Item Catalog Standard`、`Laboratory Capability` 和 Item 的正式项目 Link；不复制关联数据，不增加字典模型。`Test Method` 仍有兼容履约引用，继续保留。
 
 ## 旧引用清理与扫描
 
@@ -38,13 +38,13 @@
 
 | 数据 | 验收结果 |
 | --- | ---: |
-| Test Project | 118（已归类 118，待分类 0） |
+| Test Item Catalog | 118（已归类 118，待分类 0） |
 | Test Object | 42 |
 | Test Standard | 214 |
 | Laboratory Capability | 652（650 条 CNAS + 2 条既有演示） |
 | Test Method | 126，保留兼容 |
-| Test Project Object | 396 |
-| Test Project Standard | 638 |
+| Test Item Catalog Object | 396 |
+| Test Item Catalog Standard | 638 |
 | 已关联项目的非库存 Item | 5 |
 | 历史 Detection Project 表 | 124 |
 

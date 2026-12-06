@@ -54,7 +54,7 @@ class LaboratoryCapability(Document):
         if self.status == "已发布":
             if not self.test_project:
                 frappe.throw(_("发布前必须关联统一检测项目。"))
-            if not frappe.db.get_value("Test Project", self.test_project, "active"):
+            if not frappe.db.get_value("Test Item Catalog", self.test_project, "active"):
                 frappe.throw(_("检测项目已停用，不能发布能力。"))
             self.published = 1
         elif self.status in {"待确认", "已确认", "已停用"}:

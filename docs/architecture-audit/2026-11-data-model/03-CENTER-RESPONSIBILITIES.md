@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `testing_center` | 工作台首页 | 无 links（仪表盘式入口） | 聚合入口 |
 | `testing_fulfillment_center` | 检测履约中心 | 检测委托单→`Test Request`、样品→`Sample`、试验方案→`Test Program`、检测报告→`Test Report`、项目→`Project`、设备→`Asset` | 履约执行 |
-| `laboratory_capability_center` | 实验室能力中心 | 检测项目→`Test Project`、检测对象→`Test Object`、检测依据（标准/方法）→`Test Standard`、实验室管理→`Laboratory Profile`、能力来源→`Capability Source`、全部能力明细→`Laboratory Capability`、服务商品→**`Item`（裸列表）**、实验设备→`Asset` | 主数据 |
+| `laboratory_capability_center` | 实验室能力中心 | 检测项目→`Test Item Catalog`、检测对象→`Test Object`、检测依据（标准/方法）→`Test Standard`、实验室管理→`Laboratory Profile`、能力来源→`Capability Source`、全部能力明细→`Laboratory Capability`、服务商品→**`Item`（裸列表）**、实验设备→`Asset` | 主数据 |
 | `commercial_intake_center` | 商业接单中心 | 客户→`Customer`、询价跟进→`Opportunity`、联系人→`Contact`、地址→`Address`、销售订单→`Sales Order`、客户组织→`CRM Organization`、线索→`CRM Lead`、商机→`CRM Deal` | 商业 |
 
 能力中心另有独立 Page `reli_capability_hub`（`reli_lims/page/reli_capability_hub/`），顶部计数包含"未归类能力 / 服务商品"，动作含"实验室管理""服务商品关联（以中文服务名称关联检测项目与 Item）"。
@@ -29,7 +29,7 @@
 
 | 中心 | 写 | 读 |
 |---|---|---|
-| 实验室能力中心 | `Capability Source`(导入)、`Laboratory Capability`(审核/发布)、`Test Project`/`Test Object`/`Test Standard`(字典)、`Laboratory Profile`、`Item`(关联) | 全部技术层 |
+| 实验室能力中心 | `Capability Source`(导入)、`Laboratory Capability`(审核/发布)、`Test Item Catalog`/`Test Object`/`Test Standard`(字典)、`Laboratory Profile`、`Item`(关联) | 全部技术层 |
 | 检测履约中心 | `Test Request`、`Sample`、`Test Program`、`Test Report`、`Project` | 能力（只读已发布）、报价/订单（只读） |
 | 商业接单中心 | `Quotation`、`Sales Order`、`Customer`、`Opportunity`、CRM 对象 | 能力/商品（选择用）、委托（反查） |
 

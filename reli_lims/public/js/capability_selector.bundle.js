@@ -25,7 +25,7 @@ reli_lims.capabilities.open = function ({ mode = "catalog", onSelect, source }) 
     let rowCount = 0;
     let hasMore = false;
     const dimensions = [
-        ["project", "检测项目", "Test Project"],
+        ["project", "检测项目", "Test Item Catalog"],
         ["object", "检测对象", "Test Object"],
         ["standard", "检测依据（标准/方法）", "Test Standard"],
         ["laboratory", "实验室", "Laboratory Profile"],

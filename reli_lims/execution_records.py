@@ -39,7 +39,7 @@ def list_records(text=None, start=0):
         fields=["name", "parent", "item_code", "test_project", "test_method", "standard", "test_condition", "technical_configuration",
                 "status", "result", "conclusion", "raw_data", "actual_start", "actual_end", "asset", "equipment_snapshot"],
         order_by="modified desc, name asc", limit_page_length=0)
-    projects = dict(frappe.get_all("Test Project", fields=["name", "project_name"], as_list=True))
+    projects = dict(frappe.get_all("Test Item Catalog", fields=["name", "project_name"], as_list=True))
     standards = dict(frappe.get_all("Test Standard", fields=["name", "full_name"], as_list=True))
     methods = dict(frappe.get_all("Test Method", fields=["name", "method_name"], as_list=True))
     term = (text or "").strip().casefold()[:100]
