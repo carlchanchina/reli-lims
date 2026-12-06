@@ -69,15 +69,19 @@ def is_crm_url_row(row):
 def merge_crm_shortcuts(current, canonical):
     """Replace CRM entries with the canonical rows without duplicating them.
 
-    ``canonical`` maps label -> shortcut row. Rows already pointing at ``/crm/...``
-    count as handled; historical duplicates (from repeated migrate runs) collapse
-    into one row so the operation stays idempotent.
+    ``canonical`` maps label -> shortcut row. Any CRM entry already in the
+    workspace (Desk DocType row or an older ``/crm/...`` URL row) is replaced by
+    the canonical row carrying the same label, and CRM entries whose label is no
+    longer canonical are dropped. That keeps the operation idempotent and also
+    collapses historical duplicates left by earlier migrate runs.
     """
     merged = []
     seen = set()
     for row in current or []:
         label = row.get("label")
-        if label in canonical and (is_crm_doctype_row(row) or is_crm_url_row(row)):
+        if is_crm_doctype_row(row) or is_crm_url_row(row):
+            if label not in canonical:
+                continue
             if label in seen:
                 continue
             merged.append(deepcopy(canonical[label]))
@@ -120,6 +124,22 @@ def prune_content_blocks(content, shortcut_labels, card_labels):
         if block.get("type") == "card" and block.get("data", {}).get("card_name") not in card_labels:
             continue
         blocks.append(block)
+    return json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
+
+
+def add_missing_shortcut_blocks(content, labels, col=4):
+    """Append a shortcut block for every label that has none yet.
+
+    ``prune_content_blocks`` only removes blocks, so a newly added canonical
+    shortcut (for example 打开 CRM) would stay invisible on sites whose stored
+    content predates the change. Admin edits to existing blocks are preserved.
+    """
+    blocks = json.loads(content or "[]")
+    present = {block.get("data", {}).get("shortcut_name")
+               for block in blocks if block.get("type") == "shortcut"}
+    for index, label in enumerate(sorted(set(labels) - present)):
+        blocks.append({"id": f"auto-shortcut-{index}", "type": "shortcut",
+                       "data": {"shortcut_name": label, "col": col}})
     return json.dumps(blocks, ensure_ascii=False, separators=(",", ":"))
 
 
