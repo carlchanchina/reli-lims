@@ -64,7 +64,7 @@
       "show_arrow": 0,
       "open_in_new_tab": 0,
       "type": "Link",
-      "label": "客户与询价",
+      "label": "客户",
       "link_type": "DocType",
       "icon": "users",
       "link_to": "Customer"
