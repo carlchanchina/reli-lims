@@ -284,8 +284,6 @@ class TestCommercialPickerScope(unittest.TestCase):
         frappe_stub.whitelist = lambda *args, **kwargs: (lambda fn: fn)
         frappe_stub.session = SimpleNamespace(user='lab.engineer@example.com')
         frappe_stub.get_roles = lambda user=None: ['Lab Engineer']
-        frappe_stub.permissions = SimpleNamespace(
-            has_user_permission=Mock(side_effect=self._has_user_permission))
         frappe_stub.defaults = SimpleNamespace(
             get_user_default=lambda key: self.defaults['user'] if key == 'Company' else None,
             get_global_default=lambda key: self.defaults['global'] if key == 'company' else None,
@@ -314,6 +312,8 @@ class TestCommercialPickerScope(unittest.TestCase):
         sys.modules.pop('reli_lims.commercial_access', None)
         self.addCleanup(self._restore_module, package)
         self.api = importlib.import_module('reli_lims.commercial_access')
+        # 只替换“读 User Permission 的结果”，门禁逻辑本身保持真实实现。
+        self.api._allowed_companies = self._allowed_companies
 
     def _restore_module(self, package):
         """把包属性与 sys.modules 一起还原，避免假 frappe 模块泄漏给后续测试。"""
@@ -325,10 +325,9 @@ class TestCommercialPickerScope(unittest.TestCase):
         elif hasattr(package, 'commercial_access'):
             delattr(package, 'commercial_access')
 
-    def _has_user_permission(self, doctype, docname, user=None):
-        if doctype != 'Company' or self.allowed_companies is None:
-            return True
-        return docname in self.allowed_companies
+    def _allowed_companies(self, user=None):
+        """镜像 Frappe 原生语义：返回 None 表示未设置 Company 级 User Permission。"""
+        return self.allowed_companies
 
     def _sql(self, query, params=None, **kwargs):
         if 'tabCustomer' in query:
@@ -365,13 +364,21 @@ class TestCommercialPickerScope(unittest.TestCase):
         self.defaults['user'] = 'Company B'
         rows = self.pick_customer({'company': None})
         self.assertEqual(rows, [['CUST-A', '客户甲']])
-        self.frappe.permissions.has_user_permission.assert_not_called()
 
     def test_administrator_bypasses_company_gate(self):
         self.frappe.session.user = 'Administrator'
         self.allowed_companies = ['Company A']
         self.pick_customer({'company': 'Company B'})
-        self.frappe.permissions.has_user_permission.assert_not_called()
+
+    def test_company_gate_uses_frappe_user_permission_api(self):
+        """门禁必须走 get_user_permissions + get_allowed_docs_for_doctype。
+
+        Frappe 16 的 ``has_user_permission(doc, user)`` 接收单据对象，按
+        ``(doctype, docname)`` 传会永远返回 True，等于没有门禁（交叉审查已拦下）。
+        """
+        source = (ROOT / 'reli_lims/commercial_access.py').read_text(encoding='utf-8')
+        self.assertIn('get_allowed_docs_for_doctype', source)
+        self.assertNotIn('frappe.permissions.has_user_permission(', source)
 
     def test_order_picker_rejects_unauthorized_company(self):
         self.allowed_companies = ['Company A']

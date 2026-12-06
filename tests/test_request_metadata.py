@@ -16,6 +16,6 @@ class RequestMetadataTest(unittest.TestCase):
         """公司解析只保留一套口径：默认值/权限校验都走商业投影模块。"""
         root = Path(__file__).resolve().parents[1]
         source = (root/'reli_lims/reli_lims/doctype/test_request/test_request.py').read_text()
-        self.assertIn('from reli_lims.commercial_access import _company', source)
+        self.assertIn('from reli_lims.commercial_access import resolve_company', source)
         self.assertNotIn("get_user_default('Company')", source)
         self.assertNotIn("get_global_default('company')", source)

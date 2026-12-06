@@ -60,7 +60,7 @@ frappe.ui.form.on('Test Request', {
             return;
         }
         frappe.show_alert({
-            message: __("站点存在多个公司且没有设置默认公司，请先设置默认公司后再创建检测委托单。"),
+            message: __("未设置默认公司，请先设置默认公司后再创建检测委托单。"),
             indicator: "orange",
         });
     },

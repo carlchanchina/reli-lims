@@ -74,3 +74,30 @@ class TestCommercialAccessPicker(IntegrationTestCase):
             ),
             [],
         )
+
+    def test_company_gate_requires_user_permission_for_real_user(self):
+        """非 Administrator 显式传入越权公司时必须被拒（走真实 User Permission）。
+
+        离线单测只能证明门禁逻辑；Frappe 16 的 ``has_user_permission`` 收单据
+        对象，签名用错会永远放行，所以这里在真实站点上落一条 Company 级
+        User Permission 再断言越权被拒。
+        """
+        home, other = self.ensure_companies(2)
+        user = f"picker-gate-{self.token}@example.com"
+        frappe.get_doc(dict(doctype="User", email=user, first_name="Picker Gate",
+                            send_welcome_email=0, user_type="Website User")
+                       ).insert(ignore_permissions=True)
+        permission = frappe.get_doc(dict(doctype="User Permission", user=user,
+                                         allow="Company", for_value=home)
+                                    ).insert(ignore_permissions=True)
+        try:
+            frappe.clear_cache(user=user)
+            frappe.set_user(user)
+            self.assertEqual(commercial_access.resolve_company(home), home)
+            with self.assertRaises(frappe.PermissionError):
+                commercial_access.resolve_company(other)
+        finally:
+            frappe.set_user("Administrator")
+            frappe.delete_doc("User Permission", permission.name,
+                              ignore_permissions=True, force=True)
+            frappe.delete_doc("User", user, ignore_permissions=True, force=True)
