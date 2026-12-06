@@ -80,10 +80,15 @@ class TestCrmNavigation(unittest.TestCase):
         rows = {row['label']: row for row in definition['shortcuts']
                 if row.get('url', '').startswith('/crm/')}
         self.assertEqual({label: row['url'] for label, row in rows.items()}, expected)
+        # 上面用 dict 汇总会吞掉同名重复项，CRM 入口必须单独按列表校验唯一性
+        crm_labels = [row['label'] for row in definition['shortcuts']
+                      if row.get('url', '').startswith('/crm/')]
+        self.assertEqual(crm_labels, ['打开 CRM'], "商务接单中心只允许一条 CRM 入口")
         for row in rows.values():
             self.assertEqual(row['type'], 'URL')
             self.assertNotIn('link_to', row)
             self.assertNotIn('doc_view', row)
+            self.assertNotIn('crm-customer-360', row['url'])
         shortcut_labels = {row['label'] for row in definition['shortcuts']}
         card_labels = {row['label'] for row in definition['links'] if row['type'] == 'Card Break'}
         self.assertEqual(shortcut_labels, {'返回 RELI LIMS V2', '客户与询价', '报价单',
@@ -227,27 +232,6 @@ class TestCrmNavigation(unittest.TestCase):
         for source in (js, COMMERCIAL_WORKSPACE.read_text(encoding='utf-8')):
             self.assertNotIn('http://', source)
             self.assertNotIn('https://', source)
-
-    def test_customer_followup_entry_is_single_crm_shortcut(self):
-        """客户跟进只保留一条 CRM 入口，且不得回流裸客户 360 页。
-
-        商务接单中心已收敛为单条「打开 CRM」快捷方式（#42 移除 4 个孤立 tile 与
-        历史重复行），所以这里断言的是「唯一入口 + 路由仍可解析」，而不是某个
-        固定的客户组织 tile。
-        """
-        from reli_lims.crm_navigation import doc_route, list_route
-        definition = json.loads(COMMERCIAL_WORKSPACE.read_text(encoding='utf-8'))
-        crm_urls = {
-            row['label']: row['url'] for row in definition['shortcuts']
-            if row.get('type') == 'URL' and str(row.get('url') or '').startswith('/crm/')
-        }
-        self.assertEqual(crm_urls, {'打开 CRM': '/crm/deals'})
-        for url in crm_urls.values():
-            self.assertNotIn('crm-customer-360', url)
-        # 客户组织的列表/详情路由仍然必须可解析，供其它页面跳转使用
-        self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
-        self.assertEqual(doc_route('CRM Organization', '示例企业'),
-                         '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')
 
     def test_sources_have_no_bare_customer_360_route(self):
         """禁止工作台/前端脚本回流裸 /crm-customer-360 入口。

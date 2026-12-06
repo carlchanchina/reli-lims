@@ -305,5 +305,7 @@ def validate_line_capacity(row, doc):
     used = ordered_quantity(row.source_quotation_item) + requested_quantity(
         row.source_quotation_item, exclude_request=doc.get("name") or "")
     if not math.isfinite(quantity) or quantity < 0 or used + quantity > flt(source.qty) + 1e-6:
-        # 委托单是实验室用户在填：中文原因在前，机器码在后，两边都不能丢。
-        frappe.throw(_("超过报价数量（CAPACITY_CONFLICT）：该报价行的可履约余额不足，请核对数量。"))
+        # 委托单是实验室用户在填：中文原因在前，机器码在 _() 之外拼接，
+        # 避免哪天有人给这条串加翻译时把门户识别的机器码一起改掉。
+        frappe.throw(_("超过报价数量：该报价行的可履约余额不足，请核对数量。")
+                     + "（CAPACITY_CONFLICT）")

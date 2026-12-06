@@ -64,7 +64,7 @@ def upload_permission(doc, user=None, ptype=None):
     user = user or frappe.session.user
     if user == frappe.conf.get("reli_lims_portal_bridge_user"):
         return ptype in {"read", "write"}
-    return "LIMS Portal Adapter" not in frappe.get_roles(user)
+    return not portal_adapter_scope(user)
 
 
 def profile_permission(doc, user=None, ptype=None):
@@ -93,10 +93,13 @@ def portal_adapter_scope(user=None):
     background job, migrate and test that runs as it) as the adapter: list queries
     are silently emptied by ``1=0`` while document-level ``has_permission`` still
     passes through the Administrator short-circuit — "the record opens, the list is
-    empty". Internal identities must be exempted before the role is inspected.
+    empty". Administrator must be exempted before the role is inspected.
+
+    ``Guest`` needs no branch of its own: ``get_roles("Guest")`` returns ``["Guest"]``
+    directly, so the adapter role can never be attached to it.
     """
     user = user or frappe.session.user
-    if user in {"Guest", "Administrator"}:
+    if user == "Administrator":
         return False
     return "LIMS Portal Adapter" in frappe.get_roles(user)
 

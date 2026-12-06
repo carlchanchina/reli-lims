@@ -164,8 +164,13 @@ class EvidenceAndPermissions(unittest.TestCase):
             ]
             self.assertEqual(api.item_query(), "")
             self.assertTrue(api.item_permission(Row(name="ITEM-1"), ptype="read"))
+            # 同一个判据也覆盖 upload：改动前 Administrator 这条同样是 False（被短路掩盖）
+            self.assertTrue(api.upload_permission(Row(name="UPL-1"), ptype="read"))
+            # Guest 拿不到该角色（get_roles 直接返回 ["Guest"]），无需专门分支
+            frappe.get_roles.return_value = ["Guest"]
             frappe.session.user = "Guest"
             self.assertEqual(api.item_query(), "")
+            frappe.get_roles.return_value = ["LIMS Portal Adapter", "Mercur Integration"]
             frappe.session.user = "bridge@example.invalid"
             self.assertEqual(api.item_query(), "1=0", "真正的门户适配器身份仍必须禁止枚举")
 
