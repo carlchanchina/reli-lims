@@ -137,3 +137,5 @@ remain outside this acceptance-path increment.
 ## 商家检测履约工作台（2026-10-23）
 
 [跨仓库分工与权限计划](docs/SELLER_WORKBENCH_INTEGRATION.md)。第一切片实现订单归属校验、内部显式关联和只读委托/进度展示；不包含自动建委托、确认、报告下载。现有主线和数据不变。部署及实际启用以验收记录为准。
+
+商务中心的商机、线索、客户组织、联系人与询价跟进入口指向 Frappe CRM 前端（`/crm/...`），报价单上的「在 CRM 中打开」亦同；这些入口需要站点已安装 CRM App，未安装时对应路由不可用。
