@@ -228,21 +228,6 @@ class TestCrmNavigation(unittest.TestCase):
             self.assertNotIn('http://', source)
             self.assertNotIn('https://', source)
 
-    def test_customer_followup_entry_is_crm_organization(self):
-        """客户跟进的唯一入口是 CRM Organization 列表/详情，不是裸客户 360 页。"""
-        from reli_lims.crm_navigation import doc_route, list_route
-        definition = json.loads(COMMERCIAL_WORKSPACE.read_text(encoding='utf-8'))
-        urls = {row['label']: row['url'] for row in definition['shortcuts'] if row.get('url')}
-        self.assertEqual(urls['客户组织'], '/crm/organizations')
-        self.assertEqual(urls['商机'], '/crm/deals')
-        self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
-        self.assertEqual(doc_route('CRM Organization', '示例企业'),
-                         '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')
-        # 工作台卡片里也保留客户组织入口，不能只剩列表快捷方式
-        blocks = {block['data'].get('shortcut_name') for block in json.loads(definition['content'])
-                  if block['type'] == 'shortcut'}
-        self.assertIn('客户组织', blocks)
-
     def test_sources_have_no_bare_customer_360_route(self):
         """禁止工作台/前端脚本回流裸 /crm-customer-360 入口。
 

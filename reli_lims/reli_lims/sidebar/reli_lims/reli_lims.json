@@ -301,9 +301,9 @@
       "open_in_new_tab": 0,
       "type": "Link",
       "label": "检测委托单",
-      "link_type": "DocType",
+      "link_type": "URL",
       "icon": "file",
-      "link_to": "Test Request"
+      "url": "/desk/reli-lims/test-request?docstatus=1"
     },
     {
       "added": 0,

@@ -31,7 +31,7 @@
       "type": "Link",
       "link_type": "DocType",
       "link_to": "Test Request",
-      "label": "检测委托单"
+      "label": "全部委托单"
     },
     {
       "type": "Link",
@@ -75,7 +75,8 @@
       "type": "DocType",
       "link_to": "Test Request",
       "doc_view": "List",
-      "color": "Grey"
+      "color": "Grey",
+      "stats_filter": "{\"docstatus\": 1}"
     },
     {
       "label": "样品",
