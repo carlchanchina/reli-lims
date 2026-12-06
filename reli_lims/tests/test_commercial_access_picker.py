@@ -31,6 +31,20 @@ class TestCommercialAccessPicker(IntegrationTestCase):
         return commercial_access.customer_query("Customer", token, "name", 0, 20,
                                                {"company": company})
 
+    def ensure_companies(self, count=2):
+        """CT104 往往只有一家公司；按 ``test_quotation_origin`` 的先例自建。"""
+        companies = frappe.get_all("Company", pluck="name", limit_page_length=count)
+        while len(companies) < count:
+            token = uuid.uuid4().hex[:6]
+            companies.append(
+                frappe.get_doc(
+                    dict(doctype="Company", company_name=f"选择器验收公司 {token}",
+                         abbr=f"P{token[:4]}".upper(), default_currency="USD",
+                         country="United States", chart_of_accounts="Standard")
+                ).insert().name
+            )
+        return companies[:count]
+
     def test_customer_picker_ignores_unknown_company_and_returns_rows(self):
         """按不存在的公司过滤时不能 500；未受限客户对所有公司可用。"""
         rows = self.pick(self.token, "不存在的公司")
@@ -40,10 +54,7 @@ class TestCommercialAccessPicker(IntegrationTestCase):
         """勾选「限制公司」的客户只能在自己被允许的公司里选到。"""
         if not frappe.db.has_column("Customer", "restrict_to_companies"):
             self.skipTest("当前 ERPNext 版本没有公司限制字段")
-        companies = frappe.get_all("Company", pluck="name", limit_page_length=2)
-        if len(companies) < 2:
-            self.skipTest("站点只有一个公司，无法验证跨公司可见性")
-        home, other = companies[0], companies[1]
+        home, other = self.ensure_companies(2)
         restricted = frappe.get_doc(
             dict(doctype="Customer", customer_name=f"受限客户 {self.token}",
                  customer_type="Company", customer_group=self.group.name,
