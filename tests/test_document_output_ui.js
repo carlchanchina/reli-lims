@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const SCRIPT = 'reli_lims/public/js/document_output.js';
 
 function load({templates = [{name: 'commission', title: '检测委托单',
-    formats: ['pdf', 'docx'], default_format: 'pdf'}], fail = false} = {}) {
+    formats: ['pdf', 'docx'], default_format: 'pdf'}], fail = false, failList = false} = {}) {
     const handlers = {}, calls = [], messages = [];
     let dialog, button;
     const frappe = {ui: {form: {on(dt, events) {handlers[dt] = events;}}, Dialog: class {
@@ -19,7 +19,10 @@ function load({templates = [{name: 'commission', title: '检测委托单',
         set_df_property(fieldname, prop, value) {this.props = {...this.props, [fieldname]: value};}
     }}, call: async options => {
         calls.push(options);
-        if (options.method.endsWith('list_source_templates')) return {message: templates};
+        if (options.method.endsWith('list_source_templates')) {
+            if (failList) throw Error('method not deployed');
+            return {message: templates};
+        }
         if (fail) throw Error('wekona_documents unavailable');
         return {message: {generation: 'GEN-1', file_name: '委托单.pdf',
             file_url: '/private/files/commission.pdf'}};
@@ -96,4 +99,14 @@ test('a failed wekona_documents call re-enables generation for a retry', async (
     ui.fail(false);
     await ui.dialog().config.primary_action({template: 'commission', output_format: 'docx'});
     assert.equal(ui.calls.at(-1).args.output_format, 'docx');
+});
+
+test('a missing list_source_templates reports itself instead of failing silently', async () => {
+    const ui = load({failList: true});
+    const frm = ui.form();
+    ui.handlers['Test Request'].refresh(frm);
+    await ui.click();
+    assert.equal(ui.calls.length, 1);
+    assert.equal(ui.dialog(), undefined);
+    assert.match(ui.messages.at(-1), /读取文档模板失败/);
 });

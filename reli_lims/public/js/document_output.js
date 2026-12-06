@@ -16,11 +16,18 @@ if (!frappe.reli_document_output_registered) {
                     }
                     const sourceName = frm.doc.name;
                     const sourceModified = frm.doc.modified;
-                    const response = await frappe.call({
-                        method: 'wekona_documents.studio.api.list_source_templates',
-                        args: {source_doctype: doctype}
-                    });
-                    const templates = response.message || [];
+                    let templates;
+                    try {
+                        const response = await frappe.call({
+                            method: 'wekona_documents.studio.api.list_source_templates',
+                            args: {source_doctype: doctype}
+                        });
+                        templates = response.message || [];
+                    } catch (error) {
+                        // 文档中心不可用或接口未部署时，必须给出可读提示而不是静默失败。
+                        frappe.msgprint(__('读取文档模板失败，请稍后重试或联系管理员。'));
+                        return;
+                    }
                     if (!templates.length) {
                         frappe.msgprint(__('该单据还没有可用的文档模板，请先在文档中心配置模板与数据映射。'));
                         return;

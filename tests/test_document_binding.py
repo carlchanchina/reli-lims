@@ -28,16 +28,22 @@ setattr(FRAPPE, 'has_permission', Mock(return_value=True))
 setattr(FRAPPE, 'get_all', Mock(return_value=[]))
 
 _PREVIOUS_FRAPPE = None
+_IMPORTED = set()
 
 
 def setUpModule():
     """Whole-module stub: mapping resolves helpers such as capability_quotation at call time."""
-    global _PREVIOUS_FRAPPE
+    global _PREVIOUS_FRAPPE, _IMPORTED
     _PREVIOUS_FRAPPE = sys.modules.get('frappe')
+    _IMPORTED = {name for name in sys.modules if name.startswith('reli_lims')}
     sys.modules['frappe'] = FRAPPE
 
 
 def tearDownModule():
+    """Drop modules bound to the stub so site tests in the same process re-import cleanly."""
+    for name in [name for name in sys.modules
+                 if name.startswith('reli_lims') and name not in _IMPORTED]:
+        sys.modules.pop(name, None)
     if _PREVIOUS_FRAPPE is None:
         sys.modules.pop('frappe', None)
     else:
