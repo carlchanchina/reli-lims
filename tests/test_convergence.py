@@ -313,7 +313,7 @@ class TestCommercialPickerScope(unittest.TestCase):
         self.addCleanup(self._restore_module, package)
         self.api = importlib.import_module('reli_lims.commercial_access')
         # 只替换“读 User Permission 的结果”，门禁逻辑本身保持真实实现。
-        self.api._allowed_companies = self._allowed_companies
+        self.api._allowed_companies = Mock(side_effect=self._allowed_companies)
 
     def _restore_module(self, package):
         """把包属性与 sys.modules 一起还原，避免假 frappe 模块泄漏给后续测试。"""
@@ -325,7 +325,7 @@ class TestCommercialPickerScope(unittest.TestCase):
         elif hasattr(package, 'commercial_access'):
             delattr(package, 'commercial_access')
 
-    def _allowed_companies(self, user=None):
+    def _allowed_companies(self, doctype=None, user=None):
         """镜像 Frappe 原生语义：返回 None 表示未设置 Company 级 User Permission。"""
         return self.allowed_companies
 
@@ -357,6 +357,8 @@ class TestCommercialPickerScope(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.pick_customer({'company': 'Company B'})
         self.frappe.db.sql.assert_not_called()
+        # applicable_for 必须按被检查单据判断，不能按 "Company"
+        self.api._allowed_companies.assert_called_with('Test Request')
 
     def test_default_company_branch_does_not_gate_on_user_permission(self):
         """默认/唯一公司分支保持原行为，不额外门禁。
@@ -369,6 +371,7 @@ class TestCommercialPickerScope(unittest.TestCase):
         self.defaults['user'] = 'Company B'
         rows = self.pick_customer({'company': None})
         self.assertEqual(rows, [['CUST-A', '客户甲']])
+        self.assertEqual(self.frappe.db.sql.call_args.args[1]['company'], 'Company B')
 
     def test_administrator_bypasses_company_gate(self):
         self.frappe.session.user = 'Administrator'

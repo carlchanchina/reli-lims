@@ -51,9 +51,12 @@ ERPNext 的 `Sales User` 覆盖 **60 个单据**（报价、销售订单、客�
 因为实验室角色本来就没有 Customer 的 DocPerm，而客户名称已经写在委托单上。
 
 公司的读写在同一条口径上：调用方显式传入的 `company`（选择器 filters、委托单表单值）
-必须落在该用户的 Company 级 User Permission 内，不满足时抛 `PermissionError`，不静默
-改写成默认公司；默认公司/唯一公司分支保持原行为，不额外校验。客户的客户链接保存由
-`Web Form Request.doc_values` 固定公司，客户账号不参与这条校验。
+必须落在该用户对 **Test Request** 的 Company 级 User Permission 内（`applicable_for`
+按被检查单据判断，不能按 `Company` 判断，否则 `applicable_for="Test Request"` 的授权
+会漏掉），不满足时抛 `PermissionError`，不静默改写成默认公司；未配置任何 Company 级
+User Permission 时不限制。默认公司/唯一公司分支保持原行为，不再额外校验——Frappe 的
+`get_user_default` / `get_global_default` / `get_list("Company")` 本身已过 User Permission
+过滤。客户链接保存由 `Web Form Request.doc_values` 固定公司，客户账号不参与这条校验。
 
 ## 4. 系统副作用
 
