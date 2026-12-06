@@ -238,7 +238,8 @@ class TestCommercialPickerScope(unittest.TestCase):
         frappe_stub.get_list = Mock(side_effect=lambda *a, **k: list(self.companies))
         frappe_stub.get_all = Mock(side_effect=self._get_all)
         frappe_stub.db = SimpleNamespace(
-            sql=Mock(side_effect=lambda *a, **k: list(self.quotations)),
+            sql=Mock(side_effect=self._sql),
+            has_column=Mock(side_effect=lambda doctype, column: True),
             exists=Mock(return_value=False),
             get_value=Mock(return_value=None),
         )
@@ -253,13 +254,29 @@ class TestCommercialPickerScope(unittest.TestCase):
                                                'reli_lims.quotation_origin': origin_stub})
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
+        package = sys.modules.get('reli_lims')
+        self.original_module = getattr(package, 'commercial_access', None)
         sys.modules.pop('reli_lims.commercial_access', None)
-        self.addCleanup(sys.modules.pop, 'reli_lims.commercial_access', None)
+        self.addCleanup(self._restore_module, package)
         self.api = importlib.import_module('reli_lims.commercial_access')
 
+    def _restore_module(self, package):
+        """把包属性与 sys.modules 一起还原，避免假 frappe 模块泄漏给后续测试。"""
+        sys.modules.pop('reli_lims.commercial_access', None)
+        if package is None:
+            return
+        if self.original_module is not None:
+            setattr(package, 'commercial_access', self.original_module)
+        elif hasattr(package, 'commercial_access'):
+            delattr(package, 'commercial_access')
+
+    def _sql(self, query, params=None, **kwargs):
+        if 'tabCustomer' in query:
+            return [SimpleNamespace(name=name, customer_name=label)
+                    for name, label in self.customers]
+        return list(self.quotations)
+
     def _get_all(self, doctype, **kwargs):
-        if doctype == 'Customer':
-            return [SimpleNamespace(name=name, customer_name=label) for name, label in self.customers]
         if doctype == 'Sales Order':
             return [SimpleNamespace(**row) for row in self.orders]
         return []
@@ -277,19 +294,37 @@ class TestCommercialPickerScope(unittest.TestCase):
 
     def test_customer_picker_projects_only_name_and_customer_name(self):
         rows = self.pick_customer({'company': 'Company A'})
-        kwargs = self.frappe.get_all.call_args.kwargs
-        self.assertEqual(kwargs['fields'], ['name', 'customer_name'])
+        query, params = self.frappe.db.sql.call_args.args[:2]
+        self.assertIn('select c.name, c.customer_name', query)
+        self.assertIn('c.name like %(txt)s', query)
         self.assertEqual(rows, [['CUST-A', '客户甲']])
 
-    def test_customer_picker_never_filters_on_a_company_column(self):
-        """Customer 是全局主数据，没有 company 列；按公司过滤会直接 500。"""
-        for filters in ({'company': 'Company A'}, {}, '{}'):
-            self.frappe.get_all.reset_mock()
-            self.pick_customer(filters)
-            kwargs = self.frappe.get_all.call_args.kwargs
-            self.assertNotIn('company', kwargs['filters'])
-            self.assertIn(['name', 'like', '%华%'], kwargs['or_filters'])
-        self.frappe.get_list.assert_not_called()
+    def test_customer_picker_bounds_by_company_restriction(self):
+        """按 ERPNext 16 的 restrict_to_companies + allowed_companies 收敛。"""
+        self.pick_customer({'company': 'Company A'})
+        query, params = self.frappe.db.sql.call_args.args[:2]
+        self.assertIn('ifnull(c.restrict_to_companies, 0) = 0', query)
+        self.assertIn("cr.parenttype = 'Customer'", query)
+        self.assertIn("cr.parentfield = 'allowed_companies'", query)
+        self.assertIn('cr.company = %(company)s', query)
+        self.assertNotIn('c.company', query, 'Customer 没有 company 列')
+        self.assertEqual(params['company'], 'Company A')
+
+    def test_customer_picker_without_company_returns_only_unrestricted(self):
+        self.companies = ['Company A', 'Company B']
+        self.pick_customer({'company': None})
+        query, params = self.frappe.db.sql.call_args.args[:2]
+        self.assertIn('ifnull(c.restrict_to_companies, 0) = 0', query)
+        self.assertNotIn('cr.company = %(company)s', query)
+        self.assertNotIn('company', params)
+
+    def test_customer_picker_on_legacy_schema_skips_company_restriction(self):
+        """没有 restrict_to_companies 列的旧版本不做公司收敛，但也不能报错。"""
+        self.frappe.db.has_column = Mock(return_value=False)
+        rows = self.pick_customer({'company': 'Company A'})
+        query, _params = self.frappe.db.sql.call_args.args[:2]
+        self.assertNotIn('restrict_to_companies', query)
+        self.assertEqual(rows, [['CUST-A', '客户甲']])
 
     # ------------------------------------------------------------ 报价 / 销售订单
 

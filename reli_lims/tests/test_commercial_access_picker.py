@@ -1,8 +1,9 @@
 """商业选择器在真实站点上的回归（CT104 `bench run-tests` 执行）。
 
-离线单测用 stub 断言 SQL 形状，但无法证明字段真实存在。``Customer`` 是 ERPNext
-全局主数据，没有 ``company`` 列；一旦选择器按公司过滤，就会落到不存在的列上
-直接报错。这里建一个真实客户再调用选择器，把"能不能用"落到站点上验证。
+离线单测用 stub 断言 SQL 形状，但无法证明字段真实存在。``Customer`` 没有
+``company`` 列；公司维度是 ERPNext 16 的 ``restrict_to_companies`` +
+``allowed_companies``。这里建真实客户再调用选择器，把"能不能用、有没有越界"
+落到站点上验证。
 """
 import uuid
 
@@ -26,12 +27,34 @@ class TestCommercialAccessPicker(IntegrationTestCase):
                  territory="All Territories")
         ).insert()
 
+    def pick(self, token, company):
+        return commercial_access.customer_query("Customer", token, "name", 0, 20,
+                                               {"company": company})
+
     def test_customer_picker_ignores_unknown_company_and_returns_rows(self):
-        """"company" 不是 Customer 的字段，传了也必须被忽略而不是 500。"""
-        rows = commercial_access.customer_query(
-            "Customer", self.token, "name", 0, 20, {"company": "不存在的公司"}
-        )
+        """按不存在的公司过滤时不能 500；未受限客户对所有公司可用。"""
+        rows = self.pick(self.token, "不存在的公司")
         self.assertIn([self.customer.name, self.customer.customer_name], rows)
+
+    def test_restricted_customer_is_hidden_from_other_companies(self):
+        """勾选「限制公司」的客户只能在自己被允许的公司里选到。"""
+        if not frappe.db.has_column("Customer", "restrict_to_companies"):
+            self.skipTest("当前 ERPNext 版本没有公司限制字段")
+        companies = frappe.get_all("Company", pluck="name", limit_page_length=2)
+        if len(companies) < 2:
+            self.skipTest("站点只有一个公司，无法验证跨公司可见性")
+        home, other = companies[0], companies[1]
+        restricted = frappe.get_doc(
+            dict(doctype="Customer", customer_name=f"受限客户 {self.token}",
+                 customer_type="Company", customer_group=self.group.name,
+                 territory="All Territories", restrict_to_companies=1,
+                 allowed_companies=[dict(company=home)])
+        ).insert()
+
+        visible_home = {row[0] for row in self.pick(self.token, home)}
+        visible_other = {row[0] for row in self.pick(self.token, other)}
+        self.assertIn(restricted.name, visible_home)
+        self.assertNotIn(restricted.name, visible_other)
 
     def test_order_picker_returns_empty_without_customer_without_error(self):
         self.assertEqual(

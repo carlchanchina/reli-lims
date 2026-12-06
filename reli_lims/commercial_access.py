@@ -8,7 +8,7 @@
 约定：
   * 仅实验室角色可调用；
   * 返回字段固定，不接受调用方指定字段；
-  * 客户是 ERPNext 全局主数据，没有 company 维度，选择器只做角色与字段投影约束；
+  * 客户按 ERPNext 的「公司限制」（restrict_to_companies + allowed_companies）收敛到当前公司；
   * 报价/销售订单必须锁定公司与客户，只返回已提交且属于该客户与公司的单据。
 """
 import frappe
@@ -36,11 +36,11 @@ def _filters(filters):
 
 
 def _company(filters):
-    """报价/销售订单要锁定的公司：表单传入优先，其次用户/全局默认，最后唯一公司。
+    """本次查询锁定的公司：表单传入优先，其次用户/全局默认，最后唯一公司。
 
-    选择器绝不在"公司未知"时放行：那会把其它公司的报价与销售订单编号、
-    日期一起暴露给实验室角色。公司无法确定时返回 None，由调用方返回空集，
-    与 ``Test Request`` 落库前的默认公司规则保持一致。
+    选择器绝不在"公司未知"时放行跨公司数据；公司确实无法确定时返回 None，
+    由调用方按各自语义收敛（客户只留未受限客户，报价/订单返回空集），与
+    ``Test Request`` 落库前的默认公司规则保持一致。
     """
     if filters.get("company"):
         return filters["company"]
@@ -58,21 +58,41 @@ def _company(filters):
 
 @frappe.whitelist()
 def customer_query(doctype, txt, searchfield, start, page_len, filters):
-    """客户选择器：只返回编号与客户名称。
+    """客户选择器：只返回编号与客户名称，并按公司限制收敛。
 
-    ``Customer`` 是 ERPNext 全局主数据，没有 ``company`` 列（公司维度只在
-    「Allowed To Transact With」子表上），因此这里不按公司过滤——否则会落到
-    不存在的列上直接 500；公司边界由报价/销售订单选择器承担。
+    ERPNext 16 用 ``restrict_to_companies`` + ``allowed_companies`` 声明
+    「该客户只允许在下列公司交易」（未勾选限制的客户对所有公司可用），语义与
+    ``erpnext.stock.doctype.company_restriction.get_restriction_criterion`` 一致。
+    更早的版本没有这两列（``Allowed To Transact With`` 是内部客户用，不是公司
+    限制），此时退回不按公司收敛，避免落到不存在的列上直接 500。
     """
     _require_lab()
-    rows = frappe.get_all(
-        "Customer",
-        filters={},
-        or_filters=[["name", "like", _like(txt)], ["customer_name", "like", _like(txt)]],
-        fields=["name", "customer_name"],
-        order_by="modified desc",
-        limit_start=int(start or 0),
-        limit_page_length=int(page_len or 20),
+    filters = _filters(filters)
+    company = _company(filters)
+    conditions = []
+    params = {"start": int(start or 0), "page_len": int(page_len or 20)}
+    if (txt or "").strip():
+        conditions.append("(c.name like %(txt)s or c.customer_name like %(txt)s)")
+        params["txt"] = _like(txt)
+    if frappe.db.has_column("Customer", "restrict_to_companies"):
+        restricted = "ifnull(c.restrict_to_companies, 0) = 0"
+        if company:
+            restricted += (
+                " or exists (select 1 from `tabCompany Restriction` cr"
+                " where cr.parent = c.name and cr.parenttype = 'Customer'"
+                " and cr.parentfield = 'allowed_companies'"
+                " and cr.company = %(company)s)"
+            )
+            params["company"] = company
+        conditions.append(f"({restricted})")
+    where = f"where {' and '.join(conditions)}" if conditions else ""
+    rows = frappe.db.sql(
+        f"""select c.name, c.customer_name from `tabCustomer` c
+        {where}
+        order by c.modified desc
+        limit %(start)s, %(page_len)s""",
+        params,
+        as_dict=True,
     )
     return [[row.name, row.customer_name or row.name] for row in rows]
 
