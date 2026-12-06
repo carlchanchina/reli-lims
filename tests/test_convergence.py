@@ -54,6 +54,8 @@ class TestCrmNavigation(unittest.TestCase):
         self.assertEqual(list_route('Opportunity'), '/crm/deals')
         self.assertEqual(list_route('CRM Lead'), '/crm/leads')
         self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
+        self.assertEqual(doc_route('CRM Organization', '示例企业'),
+                         '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')
         self.assertEqual(list_route('Contact'), '/crm/contacts')
         self.assertEqual(doc_route('CRM Deal', 'D-001'), '/crm/deals/D-001')
         self.assertEqual(doc_route('CRM Deal', '商机 / A'), '/crm/deals/%E5%95%86%E6%9C%BA%20%2F%20A')
@@ -80,10 +82,15 @@ class TestCrmNavigation(unittest.TestCase):
         rows = {row['label']: row for row in definition['shortcuts']
                 if row.get('url', '').startswith('/crm/')}
         self.assertEqual({label: row['url'] for label, row in rows.items()}, expected)
+        # 上面用 dict 汇总会吞掉同名重复项，CRM 入口必须单独按列表校验唯一性
+        crm_labels = [row['label'] for row in definition['shortcuts']
+                      if row.get('url', '').startswith('/crm/')]
+        self.assertEqual(crm_labels, ['打开 CRM'], "商务接单中心只允许一条 CRM 入口")
         for row in rows.values():
             self.assertEqual(row['type'], 'URL')
             self.assertNotIn('link_to', row)
             self.assertNotIn('doc_view', row)
+            self.assertNotIn('crm-customer-360', row['url'])
         shortcut_labels = {row['label'] for row in definition['shortcuts']}
         card_labels = {row['label'] for row in definition['links'] if row['type'] == 'Card Break'}
         self.assertEqual(shortcut_labels, {'返回 RELI LIMS V2', '客户与询价', '报价单',
@@ -227,19 +234,6 @@ class TestCrmNavigation(unittest.TestCase):
         for source in (js, COMMERCIAL_WORKSPACE.read_text(encoding='utf-8')):
             self.assertNotIn('http://', source)
             self.assertNotIn('https://', source)
-
-    def test_customer_followup_entry_is_crm_organization(self):
-        """客户跟进入口收敛为工作台唯一一条「打开 CRM」（#42），不再铺 CRM tile。"""
-        from reli_lims.crm_navigation import doc_route, list_route
-        definition = json.loads(COMMERCIAL_WORKSPACE.read_text(encoding='utf-8'))
-        urls = {row['label']: row['url'] for row in definition['shortcuts'] if row.get('url')}
-        self.assertEqual(urls['打开 CRM'], '/crm/deals')
-        labels = [row['label'] for row in definition['shortcuts']]
-        for label in ('客户与询价', '报价单', '客户确认', '销售订单'):
-            self.assertIn(label, labels)
-        self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
-        self.assertEqual(doc_route('CRM Organization', '示例企业'),
-                         '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')
 
     def test_sources_have_no_bare_customer_360_route(self):
         """禁止工作台/前端脚本回流裸 /crm-customer-360 入口。

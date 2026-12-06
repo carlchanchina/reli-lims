@@ -285,6 +285,7 @@ def validate_order_capacity(doc):
             (name, doc.name or "\0"),
         )[0][0])
         if not math.isfinite(quantity) or quantity < 0 or ordered + requested_quantity(name) + quantity > flt(source.qty) + 1e-6:
+            # 门户适配器只认机器码，这一条不加中文文案。
             frappe.throw("CAPACITY_CONFLICT")
 
 
@@ -304,4 +305,7 @@ def validate_line_capacity(row, doc):
     used = ordered_quantity(row.source_quotation_item) + requested_quantity(
         row.source_quotation_item, exclude_request=doc.get("name") or "")
     if not math.isfinite(quantity) or quantity < 0 or used + quantity > flt(source.qty) + 1e-6:
-        frappe.throw("CAPACITY_CONFLICT")
+        # 委托单是实验室用户在填：中文原因在前，机器码在 _() 之外拼接，
+        # 避免哪天有人给这条串加翻译时把门户识别的机器码一起改掉。
+        frappe.throw(_("超过报价数量：该报价行的可履约余额不足，请核对数量。")
+                     + "（CAPACITY_CONFLICT）")

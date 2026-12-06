@@ -71,6 +71,8 @@ doc_events["Test Request"]["on_trash"] = "reli_lims.customer_share.prevent_linke
 
 # P4 extends ERPNext commercial documents and Asset without replacing their models.
 after_migrate.append("reli_lims.p4_setup.after_migrate")
+# 委托单 ↔ 上游报价/销售订单的标准 DocType Link 索引（只填空值，不改业务数据）。
+after_migrate.append("reli_lims.request_links.after_migrate")
 doc_events["Item"] = {"validate": "reli_lims.sales_order_testing.validate_item"}
 doc_events["Quotation"]["validate"] = ["reli_lims.sales_order_testing.validate_lines", "reli_lims.capability_quotation.validate"]
 doc_events["Sales Order"] = {

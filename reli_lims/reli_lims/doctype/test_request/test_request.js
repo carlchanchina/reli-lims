@@ -18,8 +18,14 @@ frappe.ui.form.on('Test Request', {
     },
     refresh(frm) {
         frm.events.apply_company_default(frm);
-        if (frm.doc.sales_order) frm.add_custom_button(__("来源销售订单"), () => frappe.set_route("Form", "Sales Order", frm.doc.sales_order));
-        if (frm.doc.quotation) frm.add_custom_button(__("来源报价"), () => frappe.set_route("Form", "Quotation", frm.doc.quotation));
+        // 来源单据是商务侧文档：实验室角色没有 DocPerm，只有可读的角色才给跳转，
+        // 避免无来源草稿出现空按钮或点了报权限错误。连接本身由 DocType Link 提供。
+        if (frm.doc.sales_order && frappe.model.can_read('Sales Order')) {
+            frm.add_custom_button(__("来源销售订单"), () => frappe.set_route("Form", "Sales Order", frm.doc.sales_order));
+        }
+        if (frm.doc.quotation && frappe.model.can_read('Quotation')) {
+            frm.add_custom_button(__("来源报价"), () => frappe.set_route("Form", "Quotation", frm.doc.quotation));
+        }
         frm.events.update_choices(frm);
         if (frm.doc.docstatus === 0 && !frm.is_new() &&
             frappe.user_roles.some(role => ['Lab Manager', 'Lab Engineer'].includes(role))) {
