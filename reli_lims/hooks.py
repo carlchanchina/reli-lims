@@ -83,6 +83,11 @@ doc_events["Sales Order"] = {
     "before_cancel": "reli_lims.sales_order_testing.before_cancel",
     "on_cancel": "reli_lims.sales_order_testing.changed",
 }
+# 上游索引字段只由 request_links 的裸 SQL 维护：普通表单保存会把打开时读到的旧值
+# 原样写回，抹掉已有连接，所以两个来源单据都要在保存前把它还原成库里的值。
+doc_events["Quotation"]["validate"].append("reli_lims.request_links.preserve_index")
+doc_events["Sales Order"]["validate"] = [
+    "reli_lims.request_links.preserve_index", doc_events["Sales Order"]["validate"]]
 doc_events["Test Request"]["validate"] = ["reli_lims.capability_request.validate", "reli_lims.sales_order_testing.validate_request_source"]
 doc_events["Asset"] = {"validate": "reli_lims.equipment.validate_asset"}
 doc_events["Test Program"]["validate"] = "reli_lims.equipment.validate_execution"
