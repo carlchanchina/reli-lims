@@ -106,8 +106,9 @@ class SchemaTest(unittest.TestCase):
                 handlers = [validate] if isinstance(validate, str) else validate
                 # 必须是最后一个：后面的 handler 若写这个字段，还原就被覆盖了。
                 self.assertEqual(handlers[-1], handler)
-                self.assertEqual(
-                    hooks.doc_events[doctype_name]['before_update_after_submit'], handler)
+                after = hooks.doc_events[doctype_name]['before_update_after_submit']
+                after = [after] if isinstance(after, str) else after
+                self.assertEqual(after[-1], handler)
 
     def test_index_is_reconciled_daily(self):
         """绕过保存钩子的写入（db.set_value、导入、裸 SQL）最多一天修回来。"""
@@ -347,6 +348,13 @@ class IndexTest(StubCase):
         self.module.reconcile()
         self.assertEqual(self.sources[('Quotation', 'QT-1')], 'REQ-00001')
         self.assertEqual(self.clears, [])
+
+    def test_daily_reconcile_skips_sources_that_are_already_indexed(self):
+        """每天跑的东西不能对已经正确的行发空 UPDATE。"""
+        self.request(name='REQ-00001', quotation='QT-1')
+        self.sources[('Quotation', 'QT-1')] = 'REQ-00001'
+        self.module.reconcile()
+        self.assertEqual(self.db.updates, [])
 
 
 class PreserveIndexTest(StubCase):

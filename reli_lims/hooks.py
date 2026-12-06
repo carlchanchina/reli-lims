@@ -88,11 +88,14 @@ doc_events["Sales Order"] = {
 # 上游索引字段只由 request_links 的裸 SQL 维护：普通表单保存会把打开时读到的旧值
 # 原样写回，抹掉已有连接。草稿走 validate，已提交单据的保存走 update_after_submit
 # （Frappe 跳过了 validate 但仍写整行），两条路径都要把它还原成库里的值。
-doc_events["Quotation"]["validate"].append("reli_lims.request_links.preserve_index")
-doc_events["Sales Order"]["validate"] = [
-    doc_events["Sales Order"]["validate"], "reli_lims.request_links.preserve_index"]
+# 一律追加而不是赋值，避免盖掉其它 app 注册的同事件钩子。
 for _source in ("Quotation", "Sales Order"):
-    doc_events[_source]["before_update_after_submit"] = "reli_lims.request_links.preserve_index"
+    _events = doc_events.setdefault(_source, {})
+    for _event in ("validate", "before_update_after_submit"):
+        _handlers = _events.get(_event)
+        _handlers = [] if _handlers is None else (
+            [_handlers] if isinstance(_handlers, str) else list(_handlers))
+        _events[_event] = _handlers + ["reli_lims.request_links.preserve_index"]
 doc_events["Test Request"]["validate"] = ["reli_lims.capability_request.validate", "reli_lims.sales_order_testing.validate_request_source"]
 doc_events["Asset"] = {"validate": "reli_lims.equipment.validate_asset"}
 doc_events["Test Program"]["validate"] = "reli_lims.equipment.validate_execution"

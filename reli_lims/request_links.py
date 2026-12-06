@@ -151,12 +151,16 @@ def reconcile():
             if source in seen:
                 continue
             seen.add(source)
+            if frappe.db.get_value(doctype, source, SOURCE_FIELD) == row.get("name"):
+                continue  # 已经指向正确，不再每天发一条空 UPDATE
             _write(doctype, source, row.get("name"), expected="")
+        # 索引列上不套 ifnull()，否则 search_index 用不上、每天全表扫两遍。
         for row in frappe.db.sql(
                 f"""select source.name, source.`{SOURCE_FIELD}`
                 from `tab{doctype}` source
                 left join `tabTest Request` request on request.name = source.`{SOURCE_FIELD}`
-                where ifnull(source.`{SOURCE_FIELD}`, '') != '' and request.name is null""",
+                where source.`{SOURCE_FIELD}` is not null and source.`{SOURCE_FIELD}` != ''
+                and request.name is null""",
                 as_dict=True):
             _settle(doctype, row.get("name"), row.get(SOURCE_FIELD))
 
