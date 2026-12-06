@@ -54,6 +54,8 @@ class TestCrmNavigation(unittest.TestCase):
         self.assertEqual(list_route('Opportunity'), '/crm/deals')
         self.assertEqual(list_route('CRM Lead'), '/crm/leads')
         self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
+        self.assertEqual(doc_route('CRM Organization', '示例企业'),
+                         '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')
         self.assertEqual(list_route('Contact'), '/crm/contacts')
         self.assertEqual(doc_route('CRM Deal', 'D-001'), '/crm/deals/D-001')
         self.assertEqual(doc_route('CRM Deal', '商机 / A'), '/crm/deals/%E5%95%86%E6%9C%BA%20%2F%20A')
@@ -80,10 +82,15 @@ class TestCrmNavigation(unittest.TestCase):
         rows = {row['label']: row for row in definition['shortcuts']
                 if row.get('url', '').startswith('/crm/')}
         self.assertEqual({label: row['url'] for label, row in rows.items()}, expected)
+        # 上面用 dict 汇总会吞掉同名重复项，CRM 入口必须单独按列表校验唯一性
+        crm_labels = [row['label'] for row in definition['shortcuts']
+                      if row.get('url', '').startswith('/crm/')]
+        self.assertEqual(crm_labels, ['打开 CRM'], "商务接单中心只允许一条 CRM 入口")
         for row in rows.values():
             self.assertEqual(row['type'], 'URL')
             self.assertNotIn('link_to', row)
             self.assertNotIn('doc_view', row)
+            self.assertNotIn('crm-customer-360', row['url'])
         shortcut_labels = {row['label'] for row in definition['shortcuts']}
         card_labels = {row['label'] for row in definition['links'] if row['type'] == 'Card Break'}
         self.assertEqual(shortcut_labels, {'返回 RELI LIMS V2', '客户与询价', '报价单',
