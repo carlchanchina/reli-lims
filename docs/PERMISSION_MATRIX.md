@@ -50,6 +50,11 @@ ERPNext 的 `Sales User` 覆盖 **60 个单据**（报价、销售订单、客�
 `Test Request.validate` 的客户/公司校验从「需要 Customer 读权限」改为「必须真实存在」，
 因为实验室角色本来就没有 Customer 的 DocPerm，而客户名称已经写在委托单上。
 
+公司的读写在同一条口径上：调用方显式传入的 `company`（选择器 filters、委托单表单值）
+必须落在该用户的 Company 级 User Permission 内，不满足时抛 `PermissionError`，不静默
+改写成默认公司；默认公司/唯一公司分支保持原行为，不额外校验。客户的客户链接保存由
+`Web Form Request.doc_values` 固定公司，客户账号不参与这条校验。
+
 ## 4. 系统副作用
 
 | 动作 | 位置 | 授权方式 |

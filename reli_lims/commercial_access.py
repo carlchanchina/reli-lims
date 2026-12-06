@@ -9,7 +9,8 @@
   * 仅实验室角色可调用；
   * 返回字段固定，不接受调用方指定字段；
   * 客户按 ERPNext 的「公司限制」（restrict_to_companies + allowed_companies）收敛到当前公司；
-  * 报价/销售订单必须锁定公司与客户，只返回已提交且属于该客户与公司的单据。
+  * 报价/销售订单必须锁定公司与客户，只返回已提交且属于该客户与公司的单据；
+  * 调用方显式指定的公司必须落在该用户的 Company 级 User Permission 内，读写同口径。
 """
 import frappe
 from frappe import _
@@ -35,6 +36,19 @@ def _filters(filters):
     return filters or {}
 
 
+def _ensure_company_permission(company):
+    """显式指定的公司必须是调用方被授权的公司。
+
+    读取侧已按公司收敛，写入侧同样不能采信调用方给出的任意 ``company``：
+    没有 Company 级 User Permission 时直接拒绝，而不是静默改写成默认公司。
+    未给该公司配置任何 User Permission 时 Frappe 视为不限制，行为不变。
+    """
+    if not company or frappe.session.user == "Administrator":
+        return
+    if not frappe.permissions.has_user_permission("Company", company):
+        frappe.throw(_("没有权限使用该公司：{0}").format(company), frappe.PermissionError)
+
+
 def _company(filters):
     """本次查询锁定的公司：表单传入优先，其次用户/全局默认，最后唯一公司。
 
@@ -43,7 +57,9 @@ def _company(filters):
     ``Test Request`` 落库前的默认公司规则保持一致。
     """
     if filters.get("company"):
-        return filters["company"]
+        company = filters["company"]
+        _ensure_company_permission(company)
+        return company
     company = (frappe.defaults.get_user_default("Company")
                or frappe.defaults.get_global_default("company"))
     if company:

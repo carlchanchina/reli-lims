@@ -17,14 +17,19 @@ class TestRequest(Document):
         if customer_links:
             # 客户链接保存：新增样品行没有内部编号，先补号再校验。
             prepare_customer_rows(self)
+        if not customer_links:
+            # 与选择器共用同一套公司口径（用户默认 → 全局默认 → 唯一公司），
+            # 并对显式传入的公司做 Company 级 User Permission 校验：
+            # 越权公司直接拒绝，不静默改写成默认公司。
+            from reli_lims.commercial_access import _company
+            self.company = _company({'company': self.company or None})
+        elif not self.company:
+            # 客户链接保存时公司由 Web Form Request.doc_values 固定，
+            # 客户账号不持有 Company 权限，这里只做缺失兜底，不做权限校验。
+            from reli_lims.commercial_access import _company
+            self.company = _company({'company': None})
         if not self.company:
-            self.company = frappe.defaults.get_user_default('Company') or frappe.defaults.get_global_default('company')
-        if not self.company:
-            companies = frappe.get_list('Company', pluck='name', page_length=2)
-            if len(companies) == 1:
-                self.company = companies[0]
-        if not self.company:
-            frappe.throw(_('请先设置默认公司，再创建检测委托单。'))
+            frappe.throw(_('站点存在多个公司且没有设置默认公司，请先设置默认公司后再创建检测委托单。'))
         if self.get('customer') and not self.get('customer_display_name'):
             self.customer_display_name = frappe.db.get_value('Customer', self.customer, 'customer_name')
         try:

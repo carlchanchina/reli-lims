@@ -17,6 +17,7 @@ frappe.ui.form.on('Test Request', {
         }));
     },
     refresh(frm) {
+        frm.events.apply_company_default(frm);
         if (frm.doc.sales_order) frm.add_custom_button(__("来源销售订单"), () => frappe.set_route("Form", "Sales Order", frm.doc.sales_order));
         if (frm.doc.quotation) frm.add_custom_button(__("来源报价"), () => frappe.set_route("Form", "Quotation", frm.doc.quotation));
         frm.events.update_choices(frm);
@@ -47,6 +48,20 @@ frappe.ui.form.on('Test Request', {
                 callback: response => {
                     if (response.message) frappe.set_route('Form', 'Test Program', response.message);
                 }});
+        });
+    },
+    apply_company_default(frm) {
+        // 公司字段 reqd 但隐藏：多公司站点若不带默认值，客户/报价选择器会静默空列表。
+        if (!frm.is_new() || frm.doc.company) return;
+        const company = frappe.defaults.get_user_default("Company")
+            || frappe.defaults.get_global_default("company");
+        if (company) {
+            frm.set_value("company", company);
+            return;
+        }
+        frappe.show_alert({
+            message: __("站点存在多个公司且没有设置默认公司，请先设置默认公司后再创建检测委托单。"),
+            indicator: "orange",
         });
     },
     customer_collaboration(frm) {

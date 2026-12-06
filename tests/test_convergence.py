@@ -229,19 +229,17 @@ class TestCrmNavigation(unittest.TestCase):
             self.assertNotIn('https://', source)
 
     def test_customer_followup_entry_is_crm_organization(self):
-        """客户跟进的唯一入口是 CRM Organization 列表/详情，不是裸客户 360 页。"""
+        """客户跟进入口收敛为工作台唯一一条「打开 CRM」（#42），不再铺 CRM tile。"""
         from reli_lims.crm_navigation import doc_route, list_route
         definition = json.loads(COMMERCIAL_WORKSPACE.read_text(encoding='utf-8'))
         urls = {row['label']: row['url'] for row in definition['shortcuts'] if row.get('url')}
-        self.assertEqual(urls['客户组织'], '/crm/organizations')
-        self.assertEqual(urls['商机'], '/crm/deals')
+        self.assertEqual(urls['打开 CRM'], '/crm/deals')
+        labels = [row['label'] for row in definition['shortcuts']]
+        for label in ('客户与询价', '报价单', '客户确认', '销售订单'):
+            self.assertIn(label, labels)
         self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
         self.assertEqual(doc_route('CRM Organization', '示例企业'),
                          '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')
-        # 工作台卡片里也保留客户组织入口，不能只剩列表快捷方式
-        blocks = {block['data'].get('shortcut_name') for block in json.loads(definition['content'])
-                  if block['type'] == 'shortcut'}
-        self.assertIn('客户组织', blocks)
 
     def test_sources_have_no_bare_customer_360_route(self):
         """禁止工作台/前端脚本回流裸 /crm-customer-360 入口。
@@ -271,6 +269,8 @@ class TestCommercialPickerScope(unittest.TestCase):
         self.orders = []
         self.quotations = []
         self.deals = {}
+        # None = 不对 Company 设限；否则只有列出的公司通过 User Permission。
+        self.allowed_companies = None
 
         frappe_stub = types.ModuleType('frappe')
         frappe_stub._ = lambda message: message
@@ -284,6 +284,8 @@ class TestCommercialPickerScope(unittest.TestCase):
         frappe_stub.whitelist = lambda *args, **kwargs: (lambda fn: fn)
         frappe_stub.session = SimpleNamespace(user='lab.engineer@example.com')
         frappe_stub.get_roles = lambda user=None: ['Lab Engineer']
+        frappe_stub.permissions = SimpleNamespace(
+            has_user_permission=Mock(side_effect=self._has_user_permission))
         frappe_stub.defaults = SimpleNamespace(
             get_user_default=lambda key: self.defaults['user'] if key == 'Company' else None,
             get_global_default=lambda key: self.defaults['global'] if key == 'company' else None,
@@ -323,6 +325,11 @@ class TestCommercialPickerScope(unittest.TestCase):
         elif hasattr(package, 'commercial_access'):
             delattr(package, 'commercial_access')
 
+    def _has_user_permission(self, doctype, docname, user=None):
+        if doctype != 'Company' or self.allowed_companies is None:
+            return True
+        return docname in self.allowed_companies
+
     def _sql(self, query, params=None, **kwargs):
         if 'tabCustomer' in query:
             return [SimpleNamespace(name=name, customer_name=label)
@@ -343,7 +350,36 @@ class TestCommercialPickerScope(unittest.TestCase):
     def pick_order(self, filters):
         return self.api.sales_order_query('Sales Order', 'SO', 'name', 0, 20, filters)
 
-    # ------------------------------------------------------------------ 客户选择器
+    # ------------------------------------------------------------ 公司与写入门禁
+
+    def test_explicit_company_requires_user_permission(self):
+        """表单显式传入的公司必须在 Company 级 User Permission 内。"""
+        self.allowed_companies = ['Company A']
+        with self.assertRaises(PermissionError):
+            self.pick_customer({'company': 'Company B'})
+        self.frappe.db.sql.assert_not_called()
+
+    def test_default_company_branch_does_not_gate_on_user_permission(self):
+        """默认公司/唯一公司分支保持原行为，不额外校验 User Permission。"""
+        self.allowed_companies = ['Company A']
+        self.defaults['user'] = 'Company B'
+        rows = self.pick_customer({'company': None})
+        self.assertEqual(rows, [['CUST-A', '客户甲']])
+        self.frappe.permissions.has_user_permission.assert_not_called()
+
+    def test_administrator_bypasses_company_gate(self):
+        self.frappe.session.user = 'Administrator'
+        self.allowed_companies = ['Company A']
+        self.pick_customer({'company': 'Company B'})
+        self.frappe.permissions.has_user_permission.assert_not_called()
+
+    def test_order_picker_rejects_unauthorized_company(self):
+        self.allowed_companies = ['Company A']
+        with self.assertRaises(PermissionError):
+            self.pick_order({'customer': 'CUST-A', 'company': 'Company B'})
+        self.frappe.get_all.assert_not_called()
+
+    # ------------------------------------------------------------ 客户选择器
 
     def test_customer_picker_projects_only_name_and_customer_name(self):
         rows = self.pick_customer({'company': 'Company A'})
