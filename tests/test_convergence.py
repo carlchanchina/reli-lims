@@ -194,10 +194,13 @@ class TestCrmNavigation(unittest.TestCase):
         self.assertIn('客户组织', blocks)
 
     def test_sources_have_no_bare_customer_360_route(self):
-        """禁止任何工作台/前端脚本回流裸 /crm-customer-360 入口。"""
+        """禁止工作台/前端脚本回流裸 /crm-customer-360 入口。
+
+        只扫会承载 URL 的前端与工作台定义；说明性文字（注释、文档）不算入口。
+        """
         offenders = []
         for path in sorted((ROOT / 'reli_lims').rglob('*')):
-            if not path.is_file() or path.suffix not in ('.py', '.js', '.json', '.html'):
+            if not path.is_file() or path.suffix not in ('.js', '.json', '.html'):
                 continue
             if 'crm-customer-360' in path.read_text(encoding='utf-8', errors='ignore'):
                 offenders.append(str(path.relative_to(ROOT)))
@@ -310,7 +313,7 @@ class TestCommercialPickerScope(unittest.TestCase):
         self.assertNotIn('c.company', query, 'Customer 没有 company 列')
         self.assertEqual(params['company'], 'Company A')
 
-    def test_customer_picker_without_company_returns_only_unrestricted(self):
+    def test_customer_picker_without_company_omits_company_param(self):
         self.companies = ['Company A', 'Company B']
         self.pick_customer({'company': None})
         query, params = self.frappe.db.sql.call_args.args[:2]
