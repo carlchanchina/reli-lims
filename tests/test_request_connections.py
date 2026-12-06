@@ -91,6 +91,19 @@ class SchemaTest(unittest.TestCase):
         for name in ('quotation', 'sales_order', 'customer'):
             with self.subTest(field=name):
                 self.assertTrue(fields[name].get('in_list_view'))
+        for name in ('quotation', 'sales_order'):
+            with self.subTest(field=name):
+                # first_request() / after_migrate() 都按这两列过滤，必须能走索引。
+                self.assertTrue(fields[name].get('search_index'))
+
+    def test_source_saves_restore_the_index(self):
+        """上游单据的保存流程必须挂上 preserve_index，否则旧值会抹掉连接。"""
+        hooks = importlib.import_module('reli_lims.hooks')
+        for doctype_name in ('Quotation', 'Sales Order'):
+            with self.subTest(doctype=doctype_name):
+                validate = hooks.doc_events[doctype_name]['validate']
+                handlers = [validate] if isinstance(validate, str) else validate
+                self.assertIn('reli_lims.request_links.preserve_index', handlers)
 
     def test_fulfilment_shortcut_excludes_unconfirmed_requests(self):
         definition = json.loads(FULFILLMENT.read_text(encoding='utf-8'))
@@ -172,7 +185,9 @@ class Request(dict):
         self.name = values['name']
 
 
-class IndexTest(unittest.TestCase):
+class StubCase(unittest.TestCase):
+    """共用最小 frappe 替身；子类各自定义行为断言。"""
+
     def setUp(self):
         self.requests = []
         self.sources = {}
@@ -218,6 +233,25 @@ class IndexTest(unittest.TestCase):
     def forget(self, name):
         self.requests.remove(next(row for row in self.requests if row['name'] == name))
 
+
+class Source:
+    """上游商务单据替身：只暴露 validate 钩子会用到的 get/set/doctype/name。"""
+
+    def __init__(self, doctype, name, value=None):
+        self.doctype = doctype
+        self.name = name
+        self.values = {'custom_reli_test_request': value}
+        self.sets = []
+
+    def get(self, fieldname, default=None):
+        return self.values.get(fieldname, default)
+
+    def set(self, fieldname, value):
+        self.values[fieldname] = value
+        self.sets.append((fieldname, value))
+
+
+class IndexTest(StubCase):
     def test_free_source_documents_get_the_index(self):
         self.module.sync_sources(self.request(quotation='QT-1', sales_order='SO-1'))
         self.assertEqual(self.sources, {('Quotation', 'QT-1'): 'REQ-00001',
@@ -295,6 +329,39 @@ class IndexTest(unittest.TestCase):
         self.module.after_migrate()
         self.assertEqual(self.sources[('Quotation', 'QT-1')], 'REQ-00001')
         self.assertIsNone(self.sources[('Sales Order', 'SO-9')])
+
+
+class PreserveIndexTest(StubCase):
+    """普通表单保存不得覆盖上游索引：只有 request_links 的裸 SQL 能改它。"""
+
+    def test_stale_form_value_is_replaced_by_the_stored_index(self):
+        self.sources[('Quotation', 'QT-1')] = 'REQ-00001'
+        doc = Source('Quotation', 'QT-1')  # 打开表单时索引还是空的
+        self.module.preserve_index(doc, 'validate')
+        self.assertEqual(doc.get(self.module.SOURCE_FIELD), 'REQ-00001')
+
+    def test_a_stale_form_cannot_steal_the_index(self):
+        self.sources[('Sales Order', 'SO-1')] = 'REQ-00001'
+        doc = Source('Sales Order', 'SO-1', 'REQ-00099')
+        self.module.preserve_index(doc)
+        self.assertEqual(doc.get(self.module.SOURCE_FIELD), 'REQ-00001')
+
+    def test_a_matching_value_is_not_rewritten(self):
+        self.sources[('Quotation', 'QT-1')] = 'REQ-00001'
+        doc = Source('Quotation', 'QT-1', 'REQ-00001')
+        self.module.preserve_index(doc)
+        self.assertEqual(doc.sets, [])
+
+    def test_a_new_source_document_cannot_carry_an_index(self):
+        doc = Source('Quotation', 'QT-NEW', 'REQ-00001')
+        self.module.preserve_index(doc)
+        self.assertIsNone(doc.get(self.module.SOURCE_FIELD))
+
+    def test_missing_index_column_leaves_the_doc_alone(self):
+        self.db.columns = set()
+        doc = Source('Quotation', 'QT-1', 'REQ-00001')
+        self.module.preserve_index(doc)
+        self.assertEqual(doc.sets, [])
 
 
 if __name__ == '__main__':

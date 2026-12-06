@@ -11,6 +11,12 @@ itself to the next surviving request when that one goes away: it is navigation,
 not business state. The request itself keeps the authoritative `quotation` /
 `sales_order` values, and the index never shadows them.
 
+Only `_write()` / `_settle()` (raw SQL) may move the index. It is a normal
+column on a normal commercial document, and Frappe writes every column back on
+save, so a Quotation opened before a request claimed it would carry a stale
+empty value and wipe the index on its next save. `preserve_index()` runs from
+`validate` on both source doctypes and restores the stored value.
+
 Deleting a draft must stay possible, so `release_sources()` runs from
 `on_trash` - before Frappe's own link check - and hands the index on instead of
 letting the new Link field block the delete.
@@ -65,6 +71,23 @@ def _write(doctype, name, value, expected):
 def _settle(doctype, name, expected, exclude=None):
     """Repoint a source at its earliest surviving request, or clear the index."""
     _write(doctype, name, first_request(doctype, name, exclude), expected)
+
+
+def preserve_index(doc, method=None):
+    """Undo any client-side change to the index during an ordinary save.
+
+    A form loaded before a request claimed its source still carries the old
+    (usually empty) value, and `Document.save` writes every column back, so the
+    claim would silently disappear and - because `sync_sources` skips unchanged
+    sources - stay gone until the next migrate. The stored value wins here;
+    real claimants go through `_write`, which runs raw SQL and never passes
+    through `validate`.
+    """
+    if not _has_index(doc.doctype):
+        return
+    stored = frappe.db.get_value(doc.doctype, doc.name, SOURCE_FIELD) if doc.name else None
+    if (doc.get(SOURCE_FIELD) or None) != (stored or None):
+        doc.set(SOURCE_FIELD, stored)
 
 
 def sync_sources(doc, previous=None):

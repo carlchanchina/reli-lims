@@ -197,7 +197,7 @@ def share_customer_attachment(doc, file_id):
 
 
 TECHNICAL_LABELS = {
- 'customer':'委托单位','company':'商业所属公司','quotation':'关联报价','sales_order':'关联销售订单','execution_company':'执行公司（指定值）',
+ 'customer':'委托单位','company':'商业所属公司','quotation':'来源报价','sales_order':'来源销售订单','execution_company':'执行公司（指定值）',
  'report_company':'报告抬头','report_address':'报告地址','report_language':'报告语言','report_copies':'报告份数','report_format':'报告形式',
  'sample_handling_notes':'样品处置要求','sample_return':'样品返还安排','result_judgment':'结果判定要求','judgment_basis':'判定依据',
  'fixture_required':'工装要求','fixture_provider':'工装提供方','method_choice_consent':'方法选择许可','subcontract_consent':'分包许可',
