@@ -8,7 +8,8 @@
 约定：
   * 仅实验室角色可调用；
   * 返回字段固定，不接受调用方指定字段；
-  * 报价/销售订单只返回已提交单据，且必须属于所选客户与公司。
+  * 任何选择器都先锁定公司；公司无法确定时返回空集，绝不跨公司返回值；
+  * 报价/销售订单还必须显式指定客户，只返回已提交且属于该客户与公司的单据。
 """
 import frappe
 from frappe import _
@@ -34,18 +35,34 @@ def _filters(filters):
     return filters or {}
 
 
+def _company(filters):
+    """本次查询锁定的公司：表单传入优先，其次用户/全局默认，最后唯一公司。
+
+    选择器绝不在"公司未知"时放行：那会把其它公司的客户、报价与销售订单
+    一起暴露给实验室角色。公司无法确定时返回 None，由调用方返回空集，
+    与 ``Test Request`` 落库前的默认公司规则保持一致。
+    """
+    if filters.get("company"):
+        return filters["company"]
+    company = (frappe.defaults.get_user_default("Company")
+               or frappe.defaults.get_global_default("company"))
+    if company:
+        return company
+    companies = frappe.get_list("Company", pluck="name", page_length=2)
+    return companies[0] if len(companies) == 1 else None
+
+
 @frappe.whitelist()
 def customer_query(doctype, txt, searchfield, start, page_len, filters):
-    """客户选择器：只返回编号与客户名称。"""
+    """客户选择器：只返回编号与客户名称，且限定本公司。"""
     _require_lab()
     filters = _filters(filters)
-    company = filters.get("company")
-    conditions = {}
-    if company:
-        conditions["company"] = company
+    company = _company(filters)
+    if not company:
+        return []
     rows = frappe.get_all(
         "Customer",
-        filters=conditions,
+        filters={"company": company},
         or_filters=[["name", "like", _like(txt)], ["customer_name", "like", _like(txt)]],
         fields=["name", "customer_name"],
         order_by="modified desc",
@@ -72,26 +89,30 @@ def quotation_query(doctype, txt, searchfield, start, page_len, filters):
 
     _require_lab()
     filters = _filters(filters)
-    conditions = ["q.docstatus = 1", "q.quotation_to in ('Customer', 'CRM Deal')"]
+    customer = filters.get("customer")
+    company = _company(filters)
+    if not customer or not company:
+        return []
+    conditions = [
+        "q.docstatus = 1",
+        "q.quotation_to in ('Customer', 'CRM Deal')",
+        "q.company = %(company)s",
+    ]
     params = {
         "start": int(start or 0),
         "page_len": int(page_len or 20),
+        "company": company,
+        "customer": customer,
     }
-    if filters.get("company"):
-        conditions.append("q.company = %(company)s")
-        params["company"] = filters["company"]
-    if filters.get("customer"):
-        customer = filters["customer"]
-        params["customer"] = customer
-        deals = deal_names_for_customer(customer)
-        if deals:
-            params["deals"] = tuple(deals)
-            conditions.append(
-                "((q.quotation_to = 'Customer' and q.party_name = %(customer)s)"
-                f" or (q.quotation_to = '{CRM_DEAL}' and q.party_name in %(deals)s))"
-            )
-        else:
-            conditions.append("(q.quotation_to = 'Customer' and q.party_name = %(customer)s)")
+    deals = deal_names_for_customer(customer)
+    if deals:
+        params["deals"] = tuple(deals)
+        conditions.append(
+            "((q.quotation_to = 'Customer' and q.party_name = %(customer)s)"
+            f" or (q.quotation_to = '{CRM_DEAL}' and q.party_name in %(deals)s))"
+        )
+    else:
+        conditions.append("(q.quotation_to = 'Customer' and q.party_name = %(customer)s)")
     if (txt or "").strip():
         conditions.append("q.name like %(txt)s")
         params["txt"] = _like(txt)
@@ -117,11 +138,11 @@ def sales_order_query(doctype, txt, searchfield, start, page_len, filters):
     """销售订单选择器：只返回已提交、且属于该客户/公司的单据编号与日期。"""
     _require_lab()
     filters = _filters(filters)
-    conditions = {"docstatus": 1}
-    if filters.get("customer"):
-        conditions["customer"] = filters["customer"]
-    if filters.get("company"):
-        conditions["company"] = filters["company"]
+    customer = filters.get("customer")
+    company = _company(filters)
+    if not customer or not company:
+        return []
+    conditions = {"docstatus": 1, "customer": customer, "company": company}
     rows = frappe.get_all(
         "Sales Order",
         filters=conditions,
