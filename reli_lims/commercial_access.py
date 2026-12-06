@@ -114,7 +114,12 @@ def _company(filters):
 
 @frappe.whitelist()
 def default_company():
-    """新建委托单时前端要带出的公司：与落库口径完全一致（服务端解析）。"""
+    """新建委托单时前端要带出的公司：与落库口径完全一致（服务端解析）。
+
+    与同模块其他选择器一致，仅实验室角色可调用，避免把站点默认公司暴露给
+    客户/Website User 账号。
+    """
+    _require_lab()
     return resolve_company() or ""
 
 

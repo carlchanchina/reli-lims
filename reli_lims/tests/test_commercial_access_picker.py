@@ -75,6 +75,33 @@ class TestCommercialAccessPicker(IntegrationTestCase):
             [],
         )
 
+    def test_validate_rejects_cross_company_for_lab_user(self):
+        """写入路径：``TestRequest.validate`` 必须拒绝越权公司（不只选择器）。
+
+        ``validate`` 先解析公司再校验其他内容，因此只建一张空单、只调 validate
+        就能验证门禁接线；不需要站点里有可用的样品/项目数据。
+        """
+        home, other = self.ensure_companies(2)
+        user = f"picker-write-{self.token}@example.com"
+        frappe.get_doc(dict(doctype="User", email=user, first_name="Picker Write",
+                            send_welcome_email=0, user_type="Website User")
+                       ).insert(ignore_permissions=True)
+        permission = frappe.get_doc(dict(doctype="User Permission", user=user,
+                                         allow="Company", for_value=home,
+                                         applicable_for="Test Request")
+                                    ).insert(ignore_permissions=True)
+        try:
+            frappe.clear_cache(user=user)
+            frappe.set_user(user)
+            doc = frappe.get_doc(dict(doctype="Test Request", company=other))
+            with self.assertRaises(frappe.PermissionError):
+                doc.validate()
+        finally:
+            frappe.set_user("Administrator")
+            frappe.delete_doc("User Permission", permission.name,
+                              ignore_permissions=True, force=True)
+            frappe.delete_doc("User", user, ignore_permissions=True, force=True)
+
     def test_company_gate_requires_user_permission_for_real_user(self):
         """非 Administrator 显式传入越权公司时必须被拒（走真实 User Permission）。
 

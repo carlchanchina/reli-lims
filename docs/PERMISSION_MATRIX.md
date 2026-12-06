@@ -37,6 +37,7 @@ ERPNext 的 `Sales User` 覆盖 **60 个单据**（报价、销售订单、客�
 
 | 需求 | 实现 | 暴露字段 |
 | --- | --- | --- |
+| 新建委托默认公司 | `commercial_access.default_company` | 仅实验室角色；返回 `resolve_company()` 结果 |
 | 委托选择客户 | `commercial_access.customer_query` | 编号、客户名称（按 ERPNext 公司限制收敛：未勾选 `restrict_to_companies` 的客户 + `allowed_companies` 含当前公司的客户） |
 | 委托选择报价 | `commercial_access.quotation_query` | 编号、日期、客户 |
 | 委托选择销售订单 | `commercial_access.sales_order_query` | 编号、日期、客户 |
@@ -56,7 +57,9 @@ ERPNext 的 `Sales User` 覆盖 **60 个单据**（报价、销售订单、客�
 会漏掉），不满足时抛 `PermissionError`，不静默改写成默认公司；未配置任何 Company 级
 User Permission 时不限制。默认公司/唯一公司分支保持原行为，不再额外校验——Frappe 的
 `get_user_default` / `get_global_default` / `get_list("Company")` 本身已过 User Permission
-过滤。客户链接保存由 `Web Form Request.doc_values` 固定公司，客户账号不参与这条校验。
+过滤——但它们只看 Company 维度，**不看 `applicable_for`**，所以多公司站点若按单据
+配置了不同的 Company 权限，默认分支可能与「Test Request」范围不一致，属已知限制（默认
+分支按 issue #47 要求保持原行为，列为 follow-up）。客户链接保存由 `Web Form Request.doc_values` 固定公司，客户账号不参与这条校验。
 
 ## 4. 系统副作用
 

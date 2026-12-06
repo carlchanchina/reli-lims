@@ -52,28 +52,31 @@ frappe.ui.form.on('Test Request', {
     },
     apply_company_default(frm) {
         // 公司字段 hidden+reqd：多公司站点不带默认值会让客户/报价选择器静默空列表。
-        // 解析口径一律走服务端 resolve_company：用户默认 → 全局默认 → 唯一公司，
-        // 且默认值本身已按 User Permission 过滤（前端 get_global_default 不过滤）。
+        // 解析口径只保留一处：服务端 resolve_company（用户默认 → 全局默认 → 唯一公司，
+        // 都按 User Permission 过滤）。前端不再自己拼默认值，避免两套口径漂移。
         if (!frm.is_new() || frm.doc.company || frm._company_default_requested) return;
-        const userCompany = frappe.defaults.get_user_default("Company");
-        if (userCompany) {
-            frm.set_value("company", userCompany);
-            return;
-        }
         frm._company_default_requested = true;
         frappe.call({
             method: "reli_lims.commercial_access.default_company",
             callback: (response) => {
-                frm._company_default_requested = false;
                 const company = response.message;
                 if (company) {
                     frm.set_value("company", company);
                     return;
                 }
                 frappe.show_alert({
-                    message: __("未设置默认公司，请设置用户默认公司，或联系管理员设置站点默认公司。"),
+                    message: __("未设置默认公司，请在用户默认值里设置公司，或联系管理员配置。"),
                     indicator: "orange",
                 });
+            },
+            error: () => {
+                frappe.show_alert({
+                    message: __("未能读取默认公司，请检查权限或稍后重试。"),
+                    indicator: "red",
+                });
+            },
+            always: () => {
+                frm._company_default_requested = false;
             },
         });
     },
