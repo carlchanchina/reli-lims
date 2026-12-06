@@ -8,8 +8,8 @@
 约定：
   * 仅实验室角色可调用；
   * 返回字段固定，不接受调用方指定字段；
-  * 任何选择器都先锁定公司；公司无法确定时返回空集，绝不跨公司返回值；
-  * 报价/销售订单还必须显式指定客户，只返回已提交且属于该客户与公司的单据。
+  * 客户是 ERPNext 全局主数据，没有 company 维度，选择器只做角色与字段投影约束；
+  * 报价/销售订单必须锁定公司与客户，只返回已提交且属于该客户与公司的单据。
 """
 import frappe
 from frappe import _
@@ -36,10 +36,10 @@ def _filters(filters):
 
 
 def _company(filters):
-    """本次查询锁定的公司：表单传入优先，其次用户/全局默认，最后唯一公司。
+    """报价/销售订单要锁定的公司：表单传入优先，其次用户/全局默认，最后唯一公司。
 
-    选择器绝不在"公司未知"时放行：那会把其它公司的客户、报价与销售订单
-    一起暴露给实验室角色。公司无法确定时返回 None，由调用方返回空集，
+    选择器绝不在"公司未知"时放行：那会把其它公司的报价与销售订单编号、
+    日期一起暴露给实验室角色。公司无法确定时返回 None，由调用方返回空集，
     与 ``Test Request`` 落库前的默认公司规则保持一致。
     """
     if filters.get("company"):
@@ -48,21 +48,26 @@ def _company(filters):
                or frappe.defaults.get_global_default("company"))
     if company:
         return company
-    companies = frappe.get_list("Company", pluck="name", page_length=2)
+    try:
+        companies = frappe.get_list("Company", pluck="name", page_length=2)
+    except frappe.PermissionError:
+        # 无 Company 读权限的角色不能因为回退查询把选择器整个打挂。
+        return None
     return companies[0] if len(companies) == 1 else None
 
 
 @frappe.whitelist()
 def customer_query(doctype, txt, searchfield, start, page_len, filters):
-    """客户选择器：只返回编号与客户名称，且限定本公司。"""
+    """客户选择器：只返回编号与客户名称。
+
+    ``Customer`` 是 ERPNext 全局主数据，没有 ``company`` 列（公司维度只在
+    「Allowed To Transact With」子表上），因此这里不按公司过滤——否则会落到
+    不存在的列上直接 500；公司边界由报价/销售订单选择器承担。
+    """
     _require_lab()
-    filters = _filters(filters)
-    company = _company(filters)
-    if not company:
-        return []
     rows = frappe.get_all(
         "Customer",
-        filters={"company": company},
+        filters={},
         or_filters=[["name", "like", _like(txt)], ["customer_name", "like", _like(txt)]],
         fields=["name", "customer_name"],
         order_by="modified desc",

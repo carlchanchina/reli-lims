@@ -275,30 +275,21 @@ class TestCommercialPickerScope(unittest.TestCase):
 
     # ------------------------------------------------------------------ 客户选择器
 
-    def test_customer_picker_pushes_company_filter_down(self):
+    def test_customer_picker_projects_only_name_and_customer_name(self):
         rows = self.pick_customer({'company': 'Company A'})
         kwargs = self.frappe.get_all.call_args.kwargs
-        self.assertEqual(kwargs['filters'], {'company': 'Company A'})
         self.assertEqual(kwargs['fields'], ['name', 'customer_name'])
         self.assertEqual(rows, [['CUST-A', '客户甲']])
 
-    def test_customer_picker_falls_back_to_default_company(self):
-        self.defaults['user'] = 'Company A'
-        self.pick_customer({'company': None})
-        self.assertEqual(self.frappe.get_all.call_args.kwargs['filters'], {'company': 'Company A'})
-        self.frappe.get_all.reset_mock()
-        self.defaults['user'] = None
-        self.defaults['global'] = 'Only Co'
-        self.companies = ['Only Co']
-        self.pick_customer({})
-        self.assertEqual(self.frappe.get_all.call_args.kwargs['filters'], {'company': 'Only Co'})
-
-    def test_customer_picker_reads_nothing_when_company_unknown(self):
-        self.companies = ['Company A', 'Company B']
-        self.assertEqual(self.pick_customer({}), [])
-        self.frappe.get_all.assert_not_called()
-        self.assertEqual(self.pick_customer('{}'), [])
-        self.frappe.get_all.assert_not_called()
+    def test_customer_picker_never_filters_on_a_company_column(self):
+        """Customer 是全局主数据，没有 company 列；按公司过滤会直接 500。"""
+        for filters in ({'company': 'Company A'}, {}, '{}'):
+            self.frappe.get_all.reset_mock()
+            self.pick_customer(filters)
+            kwargs = self.frappe.get_all.call_args.kwargs
+            self.assertNotIn('company', kwargs['filters'])
+            self.assertIn(['name', 'like', '%华%'], kwargs['or_filters'])
+        self.frappe.get_list.assert_not_called()
 
     # ------------------------------------------------------------ 报价 / 销售订单
 
@@ -306,6 +297,22 @@ class TestCommercialPickerScope(unittest.TestCase):
         self.assertEqual(self.pick_quotation({'company': 'Company A'}), [])
         self.frappe.db.sql.assert_not_called()
         self.companies = ['Company A', 'Company B']
+        self.assertEqual(self.pick_quotation({'customer': 'CUST-A'}), [])
+        self.frappe.db.sql.assert_not_called()
+
+    def test_quotation_picker_falls_back_to_default_company(self):
+        self.defaults['user'] = 'Company A'
+        self.pick_quotation({'customer': 'CUST-A'})
+        self.assertEqual(self.frappe.db.sql.call_args.args[1]['company'], 'Company A')
+        self.frappe.db.sql.reset_mock()
+        self.defaults['user'] = None
+        self.defaults['global'] = 'Only Co'
+        self.companies = ['Only Co']
+        self.pick_quotation({'customer': 'CUST-A', 'company': None})
+        self.assertEqual(self.frappe.db.sql.call_args.args[1]['company'], 'Only Co')
+
+    def test_quotation_picker_survives_missing_company_read_permission(self):
+        self.frappe.get_list = Mock(side_effect=self.frappe.PermissionError('nope'))
         self.assertEqual(self.pick_quotation({'customer': 'CUST-A'}), [])
         self.frappe.db.sql.assert_not_called()
 
