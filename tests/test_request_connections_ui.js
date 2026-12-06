@@ -28,6 +28,8 @@ function form(doc, can_read) {
         ui: {form: {on: (...args) => registrations.push(args)}},
         set_route() {},
         msgprint() {},
+        // refresh 会先补默认公司（apply_company_default）；本文件只关心来源按钮，空桩即可。
+        call() {},
         datetime: {get_today: () => '2026-12-06'},
         utils: {escape_html: value => value},
     };

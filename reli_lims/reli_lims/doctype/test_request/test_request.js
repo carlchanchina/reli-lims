@@ -17,6 +17,7 @@ frappe.ui.form.on('Test Request', {
         }));
     },
     refresh(frm) {
+        frm.events.apply_company_default(frm);
         // 来源单据是商务侧文档：实验室角色没有 DocPerm，只有可读的角色才给跳转，
         // 避免无来源草稿出现空按钮或点了报权限错误。连接本身由 DocType Link 提供。
         if (frm.doc.sales_order && frappe.model.can_read('Sales Order')) {
@@ -53,6 +54,36 @@ frappe.ui.form.on('Test Request', {
                 callback: response => {
                     if (response.message) frappe.set_route('Form', 'Test Program', response.message);
                 }});
+        });
+    },
+    apply_company_default(frm) {
+        // 公司字段 hidden+reqd：多公司站点不带默认值会让客户/报价选择器静默空列表。
+        // 解析口径只保留一处：服务端 resolve_company（用户默认 → 全局默认 → 唯一公司，
+        // 都按 User Permission 过滤）。前端不再自己拼默认值，避免两套口径漂移。
+        if (!frm.is_new() || frm.doc.company || frm._company_default_requested) return;
+        frm._company_default_requested = true;
+        frappe.call({
+            method: "reli_lims.commercial_access.default_company",
+            callback: (response) => {
+                const company = response.message;
+                if (company) {
+                    frm.set_value("company", company);
+                    return;
+                }
+                frappe.show_alert({
+                    message: __("未设置默认公司，请在用户默认值里设置公司，或联系管理员配置。"),
+                    indicator: "orange",
+                });
+            },
+            error: () => {
+                frappe.show_alert({
+                    message: __("未能读取默认公司，请检查权限或稍后重试。"),
+                    indicator: "red",
+                });
+            },
+            always: () => {
+                frm._company_default_requested = false;
+            },
         });
     },
     customer_collaboration(frm) {
