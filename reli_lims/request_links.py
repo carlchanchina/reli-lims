@@ -79,8 +79,11 @@ def sync_sources(doc, previous=None):
             _settle(doctype, name, doc.name, exclude=doc.name)
 
     for doctype, name in current.items():
-        if _has_index(doctype):
-            _write(doctype, name, doc.name, expected="")
+        if not _has_index(doctype):
+            continue
+        if previous is not None and previous.get(SOURCE_DOCTYPE_FIELDS[doctype]) == name:
+            continue  # 来源没变，不再对商务单据发空 UPDATE
+        _write(doctype, name, doc.name, expected="")
 
 
 def release_sources(doc):

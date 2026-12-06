@@ -10,7 +10,10 @@ function list_settings() {
     const settings = {};
     const frappe = {
         listview_settings: settings,
-        utils: {escape_html: value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')},
+        // 与 frappe.utils.escape_html 一致：连引号一起转义，否则 data-filter 注入测不出来。
+        utils: {escape_html: value => String(value).replace(/[&<>"'=]/g, char => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '=': '&#61;',
+        }[char]))},
     };
     vm.runInNewContext(fs.readFileSync(LIST_JS, 'utf8'), {frappe, __: text => text});
     return settings['Test Request'];
@@ -71,11 +74,15 @@ test('list view keeps a partial source readable instead of calling it sourceless
 
 test('list view keeps the clickable source filter and escapes it', () => {
     const settings = list_settings();
-    const html = settings.formatters.quotation('<b>QT</b>', {fieldname: 'quotation'},
-        {quotation: '<b>QT</b>'});
+    const df = {fieldname: 'quotation'};
+    const html = settings.formatters.quotation('<b>QT</b>', df, {quotation: '<b>QT</b>'});
     assert.match(html, /class="filterable ellipsis"/);
-    assert.match(html, /data-filter="quotation,=,&lt;b&gt;QT&lt;\/b&gt;"/);
     assert.doesNotMatch(html, /<b>QT<\/b>/);
+    assert.match(html, /&lt;b&gt;QT&lt;\/b&gt;/);
+    // 带引号的名字不能闭合 data-filter 属性。
+    const quoted = settings.formatters.quotation('QT" onmouseover="x', df, {quotation: 'x'});
+    assert.doesNotMatch(quoted, /"\s*onmouseover/);
+    assert.match(quoted, /&quot;/);
 });
 
 test('source-less draft shows no source buttons and raises nothing', () => {

@@ -116,6 +116,10 @@ class TestRequest(Document):
     def on_update(self):
         # 标准 DocType Link 需要上游单据持有回指字段；插入与修改都由这里收敛，
         # insert 之后的 on_update 也会跑，不必再挂 after_insert。
+        from reli_lims.customer_share import in_customer_save
+        if in_customer_save():
+            # 客户免登录填写只允许改委托自身，不能触发商务单据的写回。
+            return
         from reli_lims.request_links import sync_sources
         sync_sources(self, self.get_doc_before_save())
 
