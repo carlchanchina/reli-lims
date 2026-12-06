@@ -113,6 +113,15 @@ class TestRequest(Document):
         self.db_set({'project': project, 'confirmed_by': frappe.session.user,
                      'confirmed_on': now_datetime()}, update_modified=False)
 
+    def after_insert(self):
+        # 标准 DocType Link 需要上游单据持有回指字段；委托单是唯一权威来源。
+        from reli_lims.request_links import sync_sources
+        sync_sources(self)
+
+    def on_update(self):
+        from reli_lims.request_links import sync_sources
+        sync_sources(self, self.get_doc_before_save())
+
     def before_update_after_submit(self):
         frappe.throw(_('已确认的检测委托内容不可修改。'))
 

@@ -233,15 +233,16 @@ class TestCrmNavigation(unittest.TestCase):
         from reli_lims.crm_navigation import doc_route, list_route
         definition = json.loads(COMMERCIAL_WORKSPACE.read_text(encoding='utf-8'))
         urls = {row['label']: row['url'] for row in definition['shortcuts'] if row.get('url')}
-        self.assertEqual(urls['客户组织'], '/crm/organizations')
-        self.assertEqual(urls['商机'], '/crm/deals')
+        # issue #42 收敛后商务中心只留一个 CRM 入口；客户组织/商机/线索/联系人
+        # 这些 /crm/* 快捷方式已并入「打开 CRM」，不再单列。
+        self.assertEqual(urls, {'返回 RELI LIMS V2': '/desk/reli-lims/reli-lims-v2',
+                                '打开 CRM': '/crm/deals'})
         self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
         self.assertEqual(doc_route('CRM Organization', '示例企业'),
                          '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')
-        # 工作台卡片里也保留客户组织入口，不能只剩列表快捷方式
         blocks = {block['data'].get('shortcut_name') for block in json.loads(definition['content'])
                   if block['type'] == 'shortcut'}
-        self.assertIn('客户组织', blocks)
+        self.assertIn('打开 CRM', blocks)
 
     def test_sources_have_no_bare_customer_360_route(self):
         """禁止工作台/前端脚本回流裸 /crm-customer-360 入口。

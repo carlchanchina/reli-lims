@@ -75,7 +75,8 @@
       "type": "DocType",
       "link_to": "Test Request",
       "doc_view": "List",
-      "color": "Grey"
+      "color": "Grey",
+      "stats_filter": "{\"docstatus\": 1}"
     },
     {
       "label": "样品",

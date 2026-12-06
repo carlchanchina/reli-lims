@@ -3,6 +3,7 @@ import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 from .parameter_dictionary import EQUIPMENT_CATEGORIES
+from .request_links import source_field
 
 TYPES = "\n检测服务\n普通服务\n实物商品"
 # 设备品类码与参数字典同源（parameter_dictionary.EQUIPMENT_CATEGORIES），
@@ -34,6 +35,7 @@ def after_migrate():
               "Sales Order": [field("custom_reli_generation_status", "检测委托生成状态", "Select", "\n无需委托\n待生成\n已生成\n生成失败\n需人工处理", read_only=1, allow_on_submit=1),
                   field("custom_reli_generation_error", "生成错误或订单差异", "Small Text", read_only=1, allow_on_submit=1),
                   field("custom_reli_requests", "检测委托关联", "HTML"),
+                  source_field(),
                   field("custom_reli_details", "检测项目明细", "HTML", insert_after="items")],
               "Asset": [field("custom_reli_laboratory", "所属实验室", "Link", "Laboratory Profile"),
                   field("custom_reli_model", "设备型号", "Data"),
@@ -50,12 +52,15 @@ def after_migrate():
         field("custom_reli_customer_accepted_by", "客户接受记录", "Data", read_only=1, allow_on_submit=1, no_copy=1),
         field("custom_reli_customer_accepted_at", "客户接受时间", "Datetime", read_only=1, allow_on_submit=1, no_copy=1),
         field("custom_reli_delivery_date", "承诺交期", "Date"),
+        source_field(),
     ]
     for name, (label, kind, options) in TECHNICAL.items():
         fields["Sales Order Item"].append(field(name, label, kind, options, read_only=1))
     for doctype, anchor, names in (
-        ("Sales Order", "customer", ["custom_reli_generation_status", "custom_reli_generation_error", "custom_reli_requests"]),
-        ("Quotation", "valid_till", ["custom_reli_delivery_date", "custom_reli_customer_accepted_by", "custom_reli_customer_accepted_at"]),
+        ("Sales Order", "customer", ["custom_reli_generation_status", "custom_reli_generation_error", "custom_reli_requests",
+                                     "custom_reli_test_request"]),
+        ("Quotation", "valid_till", ["custom_reli_delivery_date", "custom_reli_customer_accepted_by",
+                                     "custom_reli_customer_accepted_at", "custom_reli_test_request"]),
         ("Asset", "asset_name", [f["fieldname"] for f in fields["Asset"]]),
     ):
         for name in names:
