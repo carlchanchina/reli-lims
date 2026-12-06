@@ -53,14 +53,19 @@ frappe.ui.form.on('Test Request', {
     apply_company_default(frm) {
         // 公司字段 reqd 但隐藏：多公司站点若不带默认值，客户/报价选择器会静默空列表。
         if (!frm.is_new() || frm.doc.company) return;
-        const company = frappe.defaults.get_user_default("Company")
-            || frappe.defaults.get_global_default("company");
+        const userCompany = frappe.defaults.get_user_default("Company");
+        const globalCompany = frappe.defaults.get_global_default("company");
+        // get_global_default 不过 User Permission 过滤；先校验，避免带出无权公司
+        // 再被服务端门禁拒绝（服务端读全局默认时同样会过滤）。
+        const company = userCompany
+            || (globalCompany && frappe.defaults.in_user_permission("Company", globalCompany)
+                ? globalCompany : null);
         if (company) {
             frm.set_value("company", company);
             return;
         }
         frappe.show_alert({
-            message: __("未设置默认公司，请先设置默认公司后再创建检测委托单。"),
+            message: __("未设置默认公司，请联系管理员设置站点默认公司后再创建检测委托单。"),
             indicator: "orange",
         });
     },

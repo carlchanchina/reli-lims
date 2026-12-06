@@ -359,7 +359,12 @@ class TestCommercialPickerScope(unittest.TestCase):
         self.frappe.db.sql.assert_not_called()
 
     def test_default_company_branch_does_not_gate_on_user_permission(self):
-        """默认公司/唯一公司分支保持原行为，不额外校验 User Permission。"""
+        """默认/唯一公司分支保持原行为，不额外门禁。
+
+        注意：这里只模拟 ``resolve_company`` 的解析顺序。真实 Frappe 的
+        ``get_user_default`` / ``get_global_default`` 本身已过 User Permission
+        过滤，桩返回无序公司值不代表线上语义。
+        """
         self.allowed_companies = ['Company A']
         self.defaults['user'] = 'Company B'
         rows = self.pick_customer({'company': None})
