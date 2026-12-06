@@ -62,8 +62,8 @@ def import_capability_source(source_name):
             skipped.append({"row": index, "reason": "无法匹配现有检测项目或检测标准"})
             continue
         test_project = item.get("test_project") or frappe.db.get_value("Test Method", method_name, "test_project")
-        if test_project and not frappe.db.exists("Test Project", test_project):
-            test_project = frappe.db.get_value("Test Project", {"project_name": test_project}, "name")
+        if test_project and not frappe.db.exists("Test Item Catalog", test_project):
+            test_project = frappe.db.get_value("Test Item Catalog", {"project_name": test_project}, "name")
         if not test_project:
             skipped.append({"row": index, "reason": "无法匹配统一检测项目"})
             continue

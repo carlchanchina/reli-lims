@@ -12,7 +12,7 @@ frappe.listview_settings["Laboratory Capability"] = {
                     return;
                 }
                 frappe.prompt(
-                    [{fieldname: "test_project", fieldtype: "Link", options: "Test Project",
+                    [{fieldname: "test_project", fieldtype: "Link", options: "Test Item Catalog",
                         label: __("目标检测项目"), reqd: 1}],
                     values => frappe.call({
                         method: "reli_lims.capability_catalog.reassign_capabilities",

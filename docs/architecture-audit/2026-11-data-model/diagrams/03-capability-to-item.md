@@ -1,4 +1,4 @@
-# 图 3 · Capability → Test Project → Service Specification(PROPOSED) → Item
+# 图 3 · Capability → Test Item Catalog → Service Specification(PROPOSED) → Item
 
 ```mermaid
 graph LR
@@ -7,9 +7,9 @@ graph LR
   end
 
   subgraph 归并层
-    TP["Test Project<br/>TPR-#####<br/>normalized_name + aliases"]
-    TPS["Test Project Standard(child)"]
-    TPO["Test Project Object(child)"]
+    TP["Test Item Catalog<br/>TPR-#####<br/>normalized_name + aliases"]
+    TPS["Test Item Catalog Standard(child)"]
+    TPO["Test Item Catalog Object(child)"]
   end
 
   subgraph 可售层
@@ -34,6 +34,6 @@ graph LR
   CAP -->|"custom_reli_capability"| QI
 ```
 
-现状：`Test Project` 与 `Item` 之间是单值 Link（`Item.custom_reli_test_project`），**数据库无唯一约束、也无索引**（`unique=0`，`SHOW INDEX` 无该列）；`service_item()` 用 `limit 1` 默认复用第一条，显式传入但项目不一致时才 throw——即“默认一对一，非强制一对一”。规格层未实现。
+现状：`Test Item Catalog` 与 `Item` 之间是单值 Link（`Item.custom_reli_test_project`），**数据库无唯一约束、也无索引**（`unique=0`，`SHOW INDEX` 无该列）；`service_item()` 用 `limit 1` 默认复用第一条，显式传入但项目不一致时才 throw——即“默认一对一，非强制一对一”。规格层未实现。
 
 **真实案例（TPR-01355 高温试验）**：35 条能力 → 35 个标准、21 个对象、20 种限制文本（含箱体 `≤1m³/+175°C`、`≤3.9m³/+140°C`、`≤3.9m³/+150°C` 三种口径）→ 若走 A 案只有 1 个 Item、1 个价格；实际该项目 **0 商品、0 报价行**，说明 A 案尚未被真实使用。

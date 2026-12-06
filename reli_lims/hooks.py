@@ -128,7 +128,7 @@ has_permission = {
     "Laboratory Profile": "reli_lims.integration_access.profile_permission",
     "Item": "reli_lims.integration_access.item_permission",
 }
-for dt in ("Laboratory Capability", "Test Standard", "Laboratory Profile", "Capability Source", "Test Project"):
+for dt in ("Laboratory Capability", "Test Standard", "Laboratory Profile", "Capability Source", "Test Item Catalog"):
     doc_events.setdefault(dt, {})["on_update"] = "reli_lims.capability_eligibility.changed"
 scheduler_events.setdefault("hourly", []).append("reli_lims.capability_eligibility.refresh_all")
 

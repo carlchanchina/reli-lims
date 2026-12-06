@@ -9,7 +9,7 @@ flowchart TD
   E --> F["Capability Source<br/>structured_json(必填) / documents_source_id / import_status"]
   F -->|"capability_api.import_capability_source"| G["Laboratory Capability 行<br/>cnas_scope_key 幂等"]
   G --> H["patches/p16_test_project_dictionary<br/>按 normalized_name 归并"]
-  H --> I["Test Project<br/>aliases 人工补充"]
+  H --> I["Test Item Catalog<br/>aliases 人工补充"]
   I --> J["capability_review.review<br/>待确认→已确认"]
   J --> K["capability_review.publish<br/>published=1 / status=已发布"]
   K --> L{"对外可见？"}

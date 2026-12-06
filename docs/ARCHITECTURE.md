@@ -22,6 +22,7 @@ Reli LIMS is a thin laboratory execution app inside ERPNext/Frappe.
 - Sample
 - Test Standard
 - Test Method
+- Test Item Catalog（检测项目库：检测项目字典主数据，不承载项目执行）
 - Test Program
 - Test Program Sample
 - Test Program Item
@@ -57,7 +58,8 @@ Test Report
 
 ## Design Rules
 
-- Project is the commercial/testing job container.
+- Project is the commercial/testing job container (ERPNext Project). The
+  detection-item dictionary is `Test Item Catalog`; it never links to Project.
 - Sample represents the actual received physical specimen(s).
 - Test Program is the experiment outline for one job and can reference multiple samples.
 - Test Program Item is one concrete experiment to execute.

@@ -2,18 +2,18 @@
 
 ```mermaid
 erDiagram
-  %% 真实数量：Capability 660 / Test Project 120 / Item 9 / Quotation 35 / Item Price 4
+  %% 真实数量：Capability 660 / Test Item Catalog 120 / Item 9 / Quotation 35 / Item Price 4
   LaboratoryProfile ||--o{ CapabilitySource : "来源批次"
   CapabilitySource ||--o{ LaboratoryCapability : "导入"
   CapabilityUpload ||--o| CapabilitySource : "幂等请求"
   LaboratoryProfile ||--o{ LaboratoryCapability : "认可范围"
-  TestProject ||--o{ LaboratoryCapability : "归并"
+  TestItemCatalog ||--o{ LaboratoryCapability : "归并"
   TestStandard ||--o{ LaboratoryCapability : "必要性"
   TestObject ||--o{ LaboratoryCapability : "对象"
   TestMethod ||--o{ LaboratoryCapability : "旧字典"
-  TestProject ||--o{ TestProjectStandard : "标准集合"
-  TestProject ||--o{ TestProjectObject : "对象集合"
-  TestProject ||--o{ Item : "custom_reli_test_project"
+  TestItemCatalog ||--o{ TestItemCatalogStandard : "标准集合"
+  TestItemCatalog ||--o{ TestItemCatalogObject : "对象集合"
+  TestItemCatalog ||--o{ Item : "custom_reli_test_project"
   Item ||--o{ QuotationItem : "item_code"
   LaboratoryCapability ||--o{ QuotationItem : "custom_reli_capability"
   QuotationItem ||--o{ SalesOrderItem : "原生转换"
@@ -35,7 +35,7 @@ erDiagram
   PortalWorkspace }o--|| Customer : "erp_customer"
 
   ServiceSpecification ||--o{ Item : "PROPOSED"
-  ServiceSpecification }o--|| TestProject : "PROPOSED"
+  ServiceSpecification }o--|| TestItemCatalog : "PROPOSED"
 ```
 
 `ServiceSpecification` 为虚线概念：**代码中不存在**，仅在本图中标注建议位置。

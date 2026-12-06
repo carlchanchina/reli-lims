@@ -10,7 +10,7 @@ frappe.pages["reli-capability-hub"].on_page_load = function (wrapper) {
         return reli_lims.capabilities.open({mode: "catalog"});
     };
 
-    page.set_primary_action(__("新增检测项目"), () => frappe.new_doc("Test Project"));
+    page.set_primary_action(__("新增检测项目"), () => frappe.new_doc("Test Item Catalog"));
     page.add_inner_button(__("添加实验室能力"), () => frappe.new_doc("Laboratory Capability"));
     page.add_inner_button(__("筛选全部能力"), open_capabilities);
 
@@ -36,7 +36,7 @@ frappe.pages["reli-capability-hub"].on_page_load = function (wrapper) {
 
     const nav = $("<div class='row mb-4'>").appendTo(body);
     const entries = [
-        [__("检测项目库"), __("统一检测项目、分类、别名和条件模板"), () => frappe.set_route("List", "Test Project")],
+        [__("检测项目库"), __("统一检测项目、分类、别名和条件模板"), () => frappe.set_route("List", "Test Item Catalog")],
         [__("全部能力明细"), __("按项目、对象、依据和实验室筛选"), open_capabilities],
         [__("检测对象分类"), __("受控检测对象及分类、别名"), () => frappe.set_route("List", "Test Object")],
         [__("检测依据（标准/方法）"), __("标准编号、名称、版本与依据类型"), () => frappe.set_route("List", "Test Standard")],

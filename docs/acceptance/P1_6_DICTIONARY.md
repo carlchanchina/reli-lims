@@ -6,33 +6,33 @@
 
 统一为五类对象，不新增重复的检测项目或标准概念：
 
-1. `Test Project`（检测项目）：全平台统一的检测服务项目。
+1. `Test Item Catalog`（检测项目）：全平台统一的检测服务项目。
 2. `Test Object`（检测对象）：产品、材料、零部件及其受控分类。
 3. `Test Standard`（检测依据：标准/方法）：保留标准编号、名称、版本、完整名称、实施日期、附件，并新增依据类型。
 4. `Laboratory Capability`（实验室能力）：实验室、对象、项目、依据和限制范围的独立明细。
 5. ERPNext `Item`（服务商品）：非库存服务，关联公共检测项目，用于报价和销售。
 
-`Test Method` 暂作为兼容数据保留，不删除、不改名；它的业务属性迁移到 `Test Project`，原有报价与委托关联继续可用。
+`Test Method` 暂作为兼容数据保留，不删除、不改名；它的业务属性迁移到 `Test Item Catalog`，原有报价与委托关联继续可用。
 
 ## 字段迁移表
 
 | 原对象/字段 | 新对象/字段 | 实际处理 |
 | --- | --- | --- |
-| `Test Method.method_name` | `Test Project.project_name` | CNAS 方法优先取原始批次 `item_name`；无批次名称时去除 ` [CNAS 编码]` 后缀。按规范化后的精确名称归并，不做相似度或模糊合并。 |
-| `Test Method.category` | `Test Project.category` | 作为缺省分类写入；已有项目分类不覆盖。 |
-| CNAS `custom_raw_names` | `Test Project.aliases` | 按 `/` 拆分，仅保留不同于正式名称且未被项目占用的原文别名。 |
-| CNAS `description` | `Test Project.description` | 仅写入非空且不同于项目名称的说明。 |
-| `Test Method.default_standard` | `Test Project Standard.test_standard` | 建立项目与标准的独立关联行。 |
-| `Laboratory Capability.test_standard` | `Test Project Standard.test_standard` | 按能力明细汇总到项目的多个标准，不写入单个文本字段。 |
-| `Laboratory Capability.product_scope` | `Test Object.object_name`、`Test Project Object.test_object` | 原文保留，同时按原文精确去重建立受控对象；CNAS 对象分类使用能力的 `industry`。 |
+| `Test Method.method_name` | `Test Item Catalog.project_name` | CNAS 方法优先取原始批次 `item_name`；无批次名称时去除 ` [CNAS 编码]` 后缀。按规范化后的精确名称归并，不做相似度或模糊合并。 |
+| `Test Method.category` | `Test Item Catalog.category` | 作为缺省分类写入；已有项目分类不覆盖。 |
+| CNAS `custom_raw_names` | `Test Item Catalog.aliases` | 按 `/` 拆分，仅保留不同于正式名称且未被项目占用的原文别名。 |
+| CNAS `description` | `Test Item Catalog.description` | 仅写入非空且不同于项目名称的说明。 |
+| `Test Method.default_standard` | `Test Item Catalog Standard.test_standard` | 建立项目与标准的独立关联行。 |
+| `Laboratory Capability.test_standard` | `Test Item Catalog Standard.test_standard` | 按能力明细汇总到项目的多个标准，不写入单个文本字段。 |
+| `Laboratory Capability.product_scope` | `Test Object.object_name`、`Test Item Catalog Object.test_object` | 原文保留，同时按原文精确去重建立受控对象；CNAS 对象分类使用能力的 `industry`。 |
 | `Laboratory Capability.test_method` | `Laboratory Capability.test_project` | 通过 `Test Method.test_project` 回填；旧 `test_method` 字段保留。 |
-| `Laboratory Capability.condition_schema` | `Test Project.condition_template` | 只有项目内恰好一个非空模板且项目模板为空时才回填；多条不同模板保留在能力明细，不丢失差异。 |
+| `Laboratory Capability.condition_schema` | `Test Item Catalog.condition_template` | 只有项目内恰好一个非空模板且项目模板为空时才回填；多条不同模板保留在能力明细，不丢失差异。 |
 | `Item.custom_reli_test_method` | `Item.custom_reli_test_project` | 保留 Item，补充公共项目关联；服务 Item 仍为非库存、可销售服务。 |
 | `Quotation Item.custom_reli_capability` | `custom_reli_test_project`、`custom_reli_test_object`、`custom_reli_test_standard` | 回填报价行的项目/对象/依据，并以项目中文名更新显示名；能力 ID 继续保留。 |
 | `Test Request Item.capability` | `test_project`、`test_object` | 按能力回填；依据、能力 ID、条件快照、报价来源不覆盖。 |
 | `Test Request Item.test_method` | `test_project` | 对无能力的历史行，通过兼容方法回填项目。 |
 | `Test Program Item.test_method` | `test_project`、`test_object` | 通过方法和原委托行回填，保留履约历史。 |
-| 旧 `Detection Project` | `Test Project` | 不再作为业务概念使用；DocType 已退休，历史表数据保留 124 行用于审计。P1.6.1 已移除残留 Item Link 和能力孤列，详见 [收口验收](P1_6_1_LEGACY_RELATIONS.md)。 |
+| 旧 `Detection Project` | `Test Item Catalog` | 不再作为业务概念使用；DocType 已退休，历史表数据保留 124 行用于审计。P1.6.1 已移除残留 Item Link 和能力孤列，详见 [收口验收](P1_6_1_LEGACY_RELATIONS.md)。 |
 
 `Test Standard` 原有标准编号、名称、版本、完整名称、实施日期和附件均保留；新增 `basis_type`，取值为国家标准、行业标准、国际标准、企业标准、实验室方法、其他方法文件。业务页面统一使用「检测依据（标准/方法）」。
 
@@ -42,7 +42,7 @@
 
 | 数据 | 数量/结果 |
 | --- | ---: |
-| 检测项目 `Test Project` | 118 |
+| 检测项目 `Test Item Catalog` | 118 |
 | 已归类 / 待分类 | 118 / 0 |
 | 检测对象 `Test Object` | 42 |
 | 项目—检测依据关联 | 638 |

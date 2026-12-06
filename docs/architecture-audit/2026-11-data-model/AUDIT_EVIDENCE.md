@@ -16,8 +16,8 @@
 | 结论 | 证据 |
 |---|---|
 | reli_lims 共 27 个 DocType 定义 | 遍历 `reli_lims/reli_lims/doctype/*/*.json`，`grep -c '^## '` = 27（不含 ERPNext 原生） |
-| `Test Project` 只有标准/对象两个子表，无商品字段 | `test_project.json` 字段表：`standards`(Table→Test Project Standard)、`objects`(Table→Test Project Object)、`relations_html`(HTML) |
-| `Test Project Standard/Object` 无 laboratory 字段 | 两个 child doctype 的字段定义仅 parent+`test_standard`/`basis_type`、`test_object`/`category` |
+| `Test Item Catalog` 只有标准/对象两个子表，无商品字段 | `test_project.json` 字段表：`standards`(Table→Test Item Catalog Standard)、`objects`(Table→Test Item Catalog Object)、`relations_html`(HTML) |
+| `Test Item Catalog Standard/Object` 无 laboratory 字段 | 两个 child doctype 的字段定义仅 parent+`test_standard`/`basis_type`、`test_object`/`category` |
 | `Item` 的检测字段 | `capability_catalog.ensure_custom_fields()`：`custom_reli_test_method`（原检测项目（兼容））、`custom_reli_service_capability`（能力目录生成来源，read_only）、`custom_reli_test_project`（检测项目）、`custom_reli_business_relations`（HTML） |
 | `Test Method` 自带 project/standard/asset | `test_method.json`：`test_project`、`default_standard`、`default_workstation`、`default_asset`、`default_condition` |
 | 能力事实字段 | `laboratory_capability.json`：`test_project`/`test_object`/`test_standard`/`capability_scope`(reqd)/`product_scope`/`limitation`/`clause`/`scope_effective_date`/`condition_schema`/`cnas_scope_key`/`merchant_offer_id`/`wiki_page_id` |
@@ -27,13 +27,13 @@
 
 | 结论 | 证据 |
 |---|---|
-| 归并键定义 | `reli_lims/reli_lims/doctype/test_project/test_project.py:43` `self.normalized_name = project_key(self.project_name)`；`:51-69` 别名/同名冲突 throw |
+| 归并键定义 | `reli_lims/reli_lims/doctype/test_item_catalog/test_item_catalog.py:43` `self.normalized_name = project_key(self.project_name)`；`:51-69` 别名/同名冲突 throw |
 | 批量归并补丁 | `reli_lims/patches/p16_test_project_dictionary.py:56-57` 取项目 `normalized_name`；`:254` 按 `project_key(project_name)` 查项目 |
 | 导入幂等键 | `reli_lims/cnas_dev_import.py` `_apply()`：`documents_source_id=f"L11464:{digest}"`、`cnas_scope_key=sha256(identity)`、`Test Standard` 按 `standard_code+version` 唯一、重复 throw |
 | 导入入口 | `reli_lims/capability_api.py:27` `import_capability_source(source_name)` |
 | 上传壳 | `capability Upload` 字段：`request_key`/`content_hash`/`dedupe_key`/`previous_request`/`reused_request`/`revision`/`parser_version` |
 | 解析在外部服务 | `ntbln/apps/web/src/lib/testing/testing-model.ts:4`（"只描述解析服务（cnas-workbench）返回的结构，不新增业务对象"）；`:228-231` `parser_version` / `mineru_enabled` |
-| 660→120 的实际数据 | 开发站 SQL：`Laboratory Capability` 660、`Test Project` 120（`classification_status=已归类` 120）、单项目最多 55 能力/51 标准/30 对象 |
+| 660→120 的实际数据 | 开发站 SQL：`Laboratory Capability` 660、`Test Item Catalog` 120（`classification_status=已归类` 120）、单项目最多 55 能力/51 标准/30 对象 |
 | 商品实况 | 开发站：`custom_reli_business_type=检测服务` 的 Item 9 条，`count(*)=9 / count(distinct project)=9`，`group by project having count>1` 为空 |
 | **无唯一性约束** | `Custom Field(Item.custom_reli_test_project)`：`fieldtype=Link, unique=0, reqd=0`；`SHOW INDEX FROM tabItem` 中无任何 `custom_reli_*` 列索引（连普通索引都没有） |
 | 代码层偏好而非约束 | `capability_quotation.py:22-27` 复用查询 `limit 1`；`:50-51` 仅当显式传入的 item_code 项目不一致时 throw；同项目建第二个 Item 无任何校验拦截 |

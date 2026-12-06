@@ -265,7 +265,7 @@ class TestTestingRequest(IntegrationTestCase):
         from reli_lims.document_binding.context import build_context
 
         token = uuid.uuid4().hex[:8]
-        project = frappe.get_doc(doctype='Test Project', project_name=f'闭环验收 {token}').insert()
+        project = frappe.get_doc(doctype='Test Item Catalog', project_name=f'闭环验收 {token}').insert()
         self.method.test_project = project.name
         self.method.save()
         laboratory = frappe.get_doc(doctype='Laboratory Profile', mercur_seller_id=f'sel_loop_{token}',

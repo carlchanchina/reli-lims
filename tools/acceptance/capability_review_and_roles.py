@@ -70,8 +70,8 @@ def main() -> int:
     baseline_total = frappe.db.count("Laboratory Capability")
     print(f"实验室 {lab_a}｜能力 {lab_a_total} 条｜待确认总数 {baseline_pending}")
 
-    project = frappe.db.get_value("Test Project", {"active": 1}, "name") or \
-        frappe.get_all("Test Project", pluck="name")[0]
+    project = frappe.db.get_value("Test Item Catalog", {"active": 1}, "name") or \
+        frappe.get_all("Test Item Catalog", pluck="name")[0]
     standard = frappe.get_all("Test Standard", fields=["name", "standard_code"], limit=1)[0]
     ARTIFACTS.update({"project": project, "standard": standard.name})
 
@@ -128,7 +128,7 @@ def main() -> int:
                 check("工程师看不到其他实验室的能力", False, f"{other[0]} 仍可读")
             except frappe.PermissionError:
                 check("工程师看不到其他实验室的能力", True, f"{other[0]} 被拒")
-    for doctype in ("Test Project", "Test Standard", "Test Method"):
+    for doctype in ("Test Item Catalog", "Test Standard", "Test Method"):
         try:
             count = len(frappe.get_list(doctype, limit_page_length=5))
             check(f"工程师可读主数据 {doctype}", count > 0, f"{count} 条")

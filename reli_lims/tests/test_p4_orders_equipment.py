@@ -13,7 +13,7 @@ class TestP4OrdersEquipment(test_test_request.TestTestingRequest):
     def setUp(self):
         super().setUp()
         self.token = uuid.uuid4().hex[:8]
-        self.project = frappe.get_doc(doctype="Test Project", project_name="P4 可靠性检测 " + self.token).insert()
+        self.project = frappe.get_doc(doctype="Test Item Catalog", project_name="P4 可靠性检测 " + self.token).insert()
         self.method.test_project = self.project.name
         self.method.save()
         self.testing = frappe.get_doc(doctype="Item", item_code="P4-T-" + self.token,

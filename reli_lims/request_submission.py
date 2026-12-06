@@ -61,7 +61,7 @@ def validate_execution_scope(doc):
         elif method.get('active') != 1:
             frappe.throw('兼容检测项目未启用，不能正式受理。')
     for name in sorted(projects):
-        project = frappe.db.get_value('Test Project', name, ['active'], as_dict=True, for_update=True)
+        project = frappe.db.get_value('Test Item Catalog', name, ['active'], as_dict=True, for_update=True)
         if not project or project.get('active') != 1:
             frappe.throw('检测项目未启用，不能正式受理。')
     for name in sorted(standards):

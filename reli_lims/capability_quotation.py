@@ -20,7 +20,7 @@ def service_item(capability, item_code=None):
     )
     if not project:
         frappe.throw("检测能力尚未关联统一检测项目，请先完成归类。")
-    project_label = frappe.db.get_value("Test Project", project, "project_name")
+    project_label = frappe.db.get_value("Test Item Catalog", project, "project_name")
     if not item_code:
         existing = frappe.get_all(
             "Item", filters={"custom_reli_test_project": project, "is_stock_item": 0,
@@ -74,7 +74,7 @@ def prepare_lines(selections):
         config = build_configuration(selection["capability_id"], selection.get("conditions", {}), "quotation", freeze=True)
         capability = frappe.get_doc("Laboratory Capability", config["capability_id"])
         item = service_item(capability, selection.get("item_code"))
-        project_label = frappe.db.get_value("Test Project", capability.test_project, "project_name")
+        project_label = frappe.db.get_value("Test Item Catalog", capability.test_project, "project_name")
         result.append({"item_code": item.name, "item_name": project_label, "uom": item.stock_uom,
                        "description": description(config), "qty": 1,
                        "custom_reli_capability": capability.name,
@@ -219,7 +219,7 @@ def confirm_legacy_snapshot(quotation, row, test_project, test_object, test_stan
     if _snapshot(config):
         frappe.throw("该报价行已有技术快照，无需人工确认。")
     for doctype, name in (
-        ("Test Project", test_project), ("Test Object", test_object), ("Test Standard", test_standard),
+        ("Test Item Catalog", test_project), ("Test Object", test_object), ("Test Standard", test_standard),
     ):
         if not frappe.db.exists(doctype, name):
             frappe.throw(f"{doctype} 不存在：{name}")
@@ -229,7 +229,7 @@ def confirm_legacy_snapshot(quotation, row, test_project, test_object, test_stan
         "test_project": test_project,
         "test_object": test_object,
         "test_standard": test_standard,
-        "project_label": frappe.db.get_value("Test Project", test_project, "project_name"),
+        "project_label": frappe.db.get_value("Test Item Catalog", test_project, "project_name"),
         "test_object_label": frappe.db.get_value("Test Object", test_object, "object_name"),
         "standard_label": frappe.db.get_value("Test Standard", test_standard, "full_name"),
     })

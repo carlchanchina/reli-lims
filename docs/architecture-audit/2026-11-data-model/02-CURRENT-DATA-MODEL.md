@@ -9,9 +9,9 @@
 | `Laboratory Profile` | `field:mercur_seller_id` | `laboratory_name`, `review_status`(Draft/Pending/Approved/Rejected), `draft_json`, `published_json`, `draft_revision`, `published_revision` | 1 实验室 = 1 档案 | Bridge `laboratory.submit_vendor_profile`（带 `expected_revision`） | 能力表、Bridge、商城卖家页 |
 | `Capability Source` | `CAPSRC-{#####}` | `laboratory`→Laboratory Profile, `source_type`(CNAS/CMA/Excel/PDF/其他), `documents_source_id`（幂等键）, `documents_review_status`, `structured_json`(JSON, 必填), `import_status` | 一批文件 = 一条 Source | 解析入口（cnas-workbench / 手工） | `capability_api.import_capability_source` |
 | `Capability Upload` | `hash` | `request_key`(唯一请求), `content_hash`, `parser_version`, `dedupe_key`, `previous_request`→自身, `reused_request`→自身, `status`, `revision` | 一次上传 = 一条（含重放关系） | ntbln `routes/api/testing/upload.ts` 经 Bridge | 解析与幂等判定 |
-| `Laboratory Capability` | `CAP-{#####}` | `laboratory`→, `test_project`→Test Project, `test_object`→Test Object, `test_standard`→Test Standard(必填), `test_method`→Test Method, `product_scope`, `capability_scope`(必填), `clause`, `limitation`, `condition_schema`(JSON), `status`(待确认/已确认/已发布/已停用), `published`, `cnas_scope_key`(幂等), `merchant_offer_id`, `wiki_page_id`, `review_log`(Table) | 一条 = 一行认可范围 | `capability_api.import_capability_source` / 审核流程 | 报价、委托、商城资格校验 |
-| `Test Project` | `TPR-{#####}` | `project_name`, `normalized_name`(归并键), `aliases`, `category`, `classification_status`, `condition_template`(JSON), `standards`(child), `objects`(child) | 一个 = 归并后的可卖单元 | 补丁字典 + 人工归类 | 能力归类、商品、报价 |
-| `Test Project Standard` / `Test Project Object` | child | `test_standard`→, `basis_type` / `test_object`→, `category` | 多对多子表，**无 laboratory 字段** | 同上 | 同上 |
+| `Laboratory Capability` | `CAP-{#####}` | `laboratory`→, `test_project`→Test Item Catalog, `test_object`→Test Object, `test_standard`→Test Standard(必填), `test_method`→Test Method, `product_scope`, `capability_scope`(必填), `clause`, `limitation`, `condition_schema`(JSON), `status`(待确认/已确认/已发布/已停用), `published`, `cnas_scope_key`(幂等), `merchant_offer_id`, `wiki_page_id`, `review_log`(Table) | 一条 = 一行认可范围 | `capability_api.import_capability_source` / 审核流程 | 报价、委托、商城资格校验 |
+| `Test Item Catalog` | `TPR-{#####}` | `project_name`, `normalized_name`(归并键), `aliases`, `category`, `classification_status`, `condition_template`(JSON), `standards`(child), `objects`(child) | 一个 = 归并后的可卖单元 | 补丁字典 + 人工归类 | 能力归类、商品、报价 |
+| `Test Item Catalog Standard` / `Test Item Catalog Object` | child | `test_standard`→, `basis_type` / `test_object`→, `category` | 多对多子表，**无 laboratory 字段** | 同上 | 同上 |
 | `Test Object` | `OBJ-{#####}` | `object_name`, `normalized_name`, `aliases`, `category`, `active` | 44 条（开发站） | 字典维护 | 项目、能力、委托 |
 | `Test Standard` | `STD-{#####}` | `standard_code`, `version`, `title`, `full_name`, `basis_type`, `status`, `effective_date`, `attachment` | 216 条 | 导入/人工 | 能力、项目、报价、方案 |
 | `Test Method` | `MTH-{#####}` | `method_name`, `test_project`→, `category`, `default_standard`→, `default_workstation`→Workstation, `default_asset`→Asset, `default_condition`, `active` | 128 条，**历史字典** | 旧数据 | 能力（`test_method`）、委托、方案 |
@@ -20,14 +20,14 @@
 技术层结论：
 
 - 能力的"事实"全在 `Laboratory Capability` 一行（对象 + 标准 + 条款 + 限制 + 条件 schema + 来源行号），这是**唯一不丢信息的层**。
-- `Test Project` 是**归并结果的投影**（名称 + 别名 + 标准集合 + 对象集合），本身不存条款/限制。
-- `Test Method` 与 `Test Project` 有字段级重叠（方法自带 `test_project`/`default_standard`/`default_asset`），属于两条字典并行。
+- `Test Item Catalog` 是**归并结果的投影**（名称 + 别名 + 标准集合 + 对象集合），本身不存条款/限制。
+- `Test Method` 与 `Test Item Catalog` 有字段级重叠（方法自带 `test_project`/`default_standard`/`default_asset`），属于两条字典并行。
 
 ## 2.2 商业服务层（ERPNext 原生 + reli_lims 自定义字段）
 
 | 实体 | 主键 | reli_lims 增加的关键字段 | 说明 |
 |---|---|---|---|
-| `Item` | `item_code` | `custom_reli_business_type`(检测服务/普通服务/实物商品)、`custom_reli_test_project`→Test Project、`custom_reli_service_capability`→Laboratory Capability（只读溯源）、`custom_reli_test_method`→Test Method（"原检测项目（兼容）"）、`custom_reli_business_relations`(HTML 面板) | 检测服务商品只由 `capability_quotation.service_item()` 懒创建，编码 `RELI-SVC-<sha256(project)[:16]>` |
+| `Item` | `item_code` | `custom_reli_business_type`(检测服务/普通服务/实物商品)、`custom_reli_test_project`→Test Item Catalog、`custom_reli_service_capability`→Laboratory Capability（只读溯源）、`custom_reli_test_method`→Test Method（"原检测项目（兼容）"）、`custom_reli_business_relations`(HTML 面板) | 检测服务商品只由 `capability_quotation.service_item()` 懒创建，编码 `RELI-SVC-<sha256(project)[:16]>` |
 | `Quotation Item` | 行 | `custom_reli_business_type`（从 `item_code` fetch）、`custom_reli_capability`→Laboratory Capability、`custom_reli_configuration`(JSON 快照)、`custom_reli_test_project/object/standard`→三个字典 | 快照与实时字典并存，见风险 |
 | `Sales Order Item` | 行 | `custom_reli_business_type`（fetch） | 订单行靠 item_code 反查能力 |
 | `Price` | ERPNext | 无 reli 字段 | `rate` 来自 Item Price / Pricing Rule，**能力与条件不参与定价** |
@@ -65,7 +65,7 @@
 
 ## 2.6 真实存在的重复与兼容
 
-1. `Test Method` 与 `Test Project` 双字典（方法自带项目/标准/设备默认值）。
+1. `Test Method` 与 `Test Item Catalog` 双字典（方法自带项目/标准/设备默认值）。
 2. `Item.custom_reli_test_method` 与 `Item.custom_reli_test_project` 并存，前者标注"兼容"。
 3. `Laboratory Capability.capability_scope`（必填自由文本）与 `project_parameter` / `product_scope` / `industry` 语义交叉。
 4. `Test Request Item` 同时存 `quoted_rate`（报价快照价）与 `rate`（订单价）、`quotation` 与 `sales_order` 双来源。

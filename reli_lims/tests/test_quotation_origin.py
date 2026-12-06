@@ -35,7 +35,7 @@ class TestQuotationOrigin(IntegrationTestCase):
         self.standard = frappe.get_doc(dict(doctype="Test Standard", standard_code=f"Q-{self.token}",
             title="Quotation origin standard", version="1", status="Active")).insert()
         self.project = frappe.get_doc(
-            doctype="Test Project", project_name="报价来源检测 " + self.token
+            doctype="Test Item Catalog", project_name="报价来源检测 " + self.token
         ).insert()
         self.method.test_project = self.project.name
         self.method.save()

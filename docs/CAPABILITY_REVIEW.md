@@ -38,7 +38,7 @@
 审核台支持四个维度组合筛选：
 
 - 实验室（`Laboratory Profile`）
-- 检测项目（`Test Project`）
+- 检测项目（`Test Item Catalog`）
 - 检测依据（`Test Standard`，显示为「标准号｜标题」）
 - 状态（默认 `待确认`），另有 `演示` 计数
 - 关键词（匹配能力范围、适用对象、编号、证书号）

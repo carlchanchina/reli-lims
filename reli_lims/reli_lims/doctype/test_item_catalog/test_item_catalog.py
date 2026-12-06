@@ -37,7 +37,7 @@ def validate_condition_template(value):
     return template
 
 
-class TestProject(Document):
+class TestItemCatalog(Document):
     def validate(self):
         self.project_name = (self.project_name or "").strip()
         self.normalized_name = project_key(self.project_name)
@@ -48,7 +48,7 @@ class TestProject(Document):
         seen_aliases = set()
         other_aliases = {}
         for other in frappe.get_all(
-            "Test Project", fields=["name", "normalized_name", "aliases"],
+            "Test Item Catalog", fields=["name", "normalized_name", "aliases"],
             filters={"name": ["!=", self.name]},
         ):
             for alias in (other.aliases or "").splitlines():
@@ -61,7 +61,7 @@ class TestProject(Document):
             if not key or key == self.normalized_name or key in seen_aliases:
                 continue
             other = frappe.db.get_value(
-                "Test Project", {"normalized_name": key, "name": ["!=", self.name]}, "name"
+                "Test Item Catalog", {"normalized_name": key, "name": ["!=", self.name]}, "name"
             )
             owner = other or other_aliases.get(key)
             if owner:

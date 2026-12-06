@@ -26,7 +26,7 @@ def _named_rows(doctype, names, fields):
 
 def _project_rows(project_names):
     return _named_rows(
-        "Test Project", project_names,
+        "Test Item Catalog", project_names,
         ["name", "project_name", "category", "classification_status", "active"],
     )
 
@@ -99,7 +99,7 @@ def _project_standard_rows(project_names):
     if not project_names:
         return []
     return frappe.get_all(
-        "Test Project Standard",
+        "Test Item Catalog Standard",
         filters={"parent": ["in", project_names]},
         fields=["parent", "test_standard"],
         limit_page_length=0,
@@ -111,7 +111,7 @@ def _project_object_rows(project_names):
     if not project_names:
         return []
     return frappe.get_all(
-        "Test Project Object",
+        "Test Item Catalog Object",
         filters={"parent": ["in", project_names]},
         fields=["parent", "test_object"],
         limit_page_length=0,
@@ -158,7 +158,7 @@ def test_object_relations(test_object):
     doc.check_permission("read")
 
     project_names = set(frappe.get_all(
-        "Test Project Object",
+        "Test Item Catalog Object",
         filters={"test_object": test_object},
         pluck="parent",
         distinct=True,
@@ -238,13 +238,13 @@ def test_object_relations(test_object):
 
 @frappe.whitelist()
 def test_project_relations(test_project):
-    doc = frappe.get_doc("Test Project", test_project)
+    doc = frappe.get_doc("Test Item Catalog", test_project)
     doc.check_permission("read")
 
     capabilities = _capabilities({"test_project": test_project})
     object_names = {
         row.test_object for row in frappe.get_all(
-            "Test Project Object", filters={"parent": test_project},
+            "Test Item Catalog Object", filters={"parent": test_project},
             fields=["test_object"], limit_page_length=0,
         ) if row.test_object
     }
@@ -254,7 +254,7 @@ def test_project_relations(test_project):
 
     standard_names = {
         row.test_standard for row in frappe.get_all(
-            "Test Project Standard", filters={"parent": test_project},
+            "Test Item Catalog Standard", filters={"parent": test_project},
             fields=["test_standard"], limit_page_length=0,
         ) if row.test_standard
     }
@@ -263,7 +263,7 @@ def test_project_relations(test_project):
 
     project_standard_count = {}
     standard_links = frappe.get_all(
-        "Test Project Standard", filters={"test_standard": ["in", sorted(standard_names)]},
+        "Test Item Catalog Standard", filters={"test_standard": ["in", sorted(standard_names)]},
         fields=["test_standard"], limit_page_length=0,
     ) if standard_names else []
     for row in standard_links:
@@ -296,7 +296,7 @@ def test_standard_relations(test_standard):
     doc.check_permission("read")
 
     project_names = set(frappe.get_all(
-        "Test Project Standard", filters={"test_standard": test_standard},
+        "Test Item Catalog Standard", filters={"test_standard": test_standard},
         pluck="parent", distinct=True, limit_page_length=0,
     ))
     capabilities = _capabilities({"test_standard": test_standard})
@@ -332,10 +332,10 @@ def item_relations(item):
     doc = frappe.get_doc("Item", item)
     doc.check_permission("read")
     project = doc.get("custom_reli_test_project")
-    if not project or not frappe.db.exists("Test Project", project):
+    if not project or not frappe.db.exists("Test Item Catalog", project):
         return {"project": None, "counts": {}}
 
-    project_doc = frappe.get_doc("Test Project", project)
+    project_doc = frappe.get_doc("Test Item Catalog", project)
     project_doc.check_permission("read")
     return {
         "project": {
@@ -345,8 +345,8 @@ def item_relations(item):
             "classification_status": project_doc.classification_status,
         },
         "counts": {
-            "objects": frappe.db.count("Test Project Object", {"parent": project}),
-            "standards": frappe.db.count("Test Project Standard", {"parent": project}),
+            "objects": frappe.db.count("Test Item Catalog Object", {"parent": project}),
+            "standards": frappe.db.count("Test Item Catalog Standard", {"parent": project}),
             "capabilities": frappe.db.count("Laboratory Capability", {"test_project": project}),
             "service_items": frappe.db.count(
                 "Item", {"custom_reli_test_project": project, "is_stock_item": 0}

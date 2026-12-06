@@ -188,7 +188,7 @@ frappe.provide("reli_lims.relations");
             {label: "实验室", value: row => row.laboratory_label,
                 link: {doctype: "Laboratory Profile", name: row => row.laboratory}},
             {label: "检测项目", value: row => row.project_label,
-                link: {doctype: "Test Project", name: row => row.test_project}},
+                link: {doctype: "Test Item Catalog", name: row => row.test_project}},
             {label: "检测依据（标准/方法）", value: row => row.standard_label,
                 link: {doctype: "Test Standard", name: row => row.test_standard}},
             {label: "能力范围", key: "capability_scope"},
@@ -206,7 +206,7 @@ frappe.provide("reli_lims.relations");
                 link: {doctype: "Item", name: row => row.name}},
             {label: "服务商品编码", key: "item_code"},
             {label: "检测项目", value: row => row.project_label,
-                link: {doctype: "Test Project", name: row => row.custom_reli_test_project}},
+                link: {doctype: "Test Item Catalog", name: row => row.custom_reli_test_project}},
         ];
     };
 
@@ -290,7 +290,7 @@ frappe.provide("reli_lims.relations");
                         key: "projects", title: "关联检测项目", rows: filtered.projects,
                         columns: [
                             {label: "检测项目", value: row => row.project_name,
-                                link: {doctype: "Test Project", name: row => row.name}},
+                                link: {doctype: "Test Item Catalog", name: row => row.name}},
                             {label: "项目分类", key: "category"},
                             {label: "检测依据", value: row => (row.standard_ids || []).length},
                             {label: "实验室能力", key: "capability_count"},
@@ -392,7 +392,7 @@ frappe.provide("reli_lims.relations");
                     key: "projects", title: "关联检测项目", rows: message.projects,
                     columns: [
                         {label: "检测项目", value: row => row.project_name,
-                            link: {doctype: "Test Project", name: row => row.name}},
+                            link: {doctype: "Test Item Catalog", name: row => row.name}},
                         {label: "项目分类", key: "category"},
                         {label: "归类状态", key: "classification_status"},
                     ], refresh,
@@ -427,7 +427,7 @@ frappe.provide("reli_lims.relations");
             const summary = $("<div class='border rounded p-3'>").appendTo(wrapper);
             summary.append($("<div class='text-muted small'>").text(__("关联检测项目")));
             summary.append($("<div class='h5 mb-2'>")
-                .append(link_button(project.project_name, "Test Project", project.name)));
+                .append(link_button(project.project_name, "Test Item Catalog", project.name)));
             const counts = $("<div class='d-flex flex-wrap gap-2'>").appendTo(summary);
             [
                 ["检测对象", message.counts.objects], ["检测依据", message.counts.standards],

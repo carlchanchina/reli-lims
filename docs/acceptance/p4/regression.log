@@ -140,7 +140,7 @@ reli_lims.tests.test_document_output.TestDocumentOutput
     ✔  test_native_workspace_targets_exist_and_cards_are_preserved  (8.0s)
 
 reli_lims.reli_lims.doctype.test_project.test_test_project.IntegrationTestTestProject
-  Test Records created: Test Project (0), Test Object (0), Test Standard (0)
+  Test Records created: Test Item Catalog (0), Test Object (0), Test Standard (0)
     ✔  test_condition_template_is_validated_and_preserved
 
 

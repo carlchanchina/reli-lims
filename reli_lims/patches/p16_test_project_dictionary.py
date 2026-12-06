@@ -1,10 +1,10 @@
-"""P1.6: map real CNAS projects into the unified Test Project dictionary."""
+"""P1.6: map real CNAS projects into the unified Test Item Catalog dictionary."""
 import json
 
 import frappe
 
 from reli_lims.capability_catalog import BASIS_TYPES, classify_basis_type, ensure_custom_fields
-from reli_lims.reli_lims.doctype.test_project.test_project import project_key
+from reli_lims.reli_lims.doctype.test_item_catalog.test_item_catalog import project_key
 
 CNAS_PREFIX = "CNAS Workbench "
 
@@ -53,7 +53,7 @@ def _detection_projects_by_name():
 
 def _ensure_projects(batch_methods, methods):
     by_key = {}
-    for project in frappe.get_all("Test Project", fields=["name", "project_name", "normalized_name"]):
+    for project in frappe.get_all("Test Item Catalog", fields=["name", "project_name", "normalized_name"]):
         key = project.normalized_name or project_key(project.project_name)
         by_key[key] = project.name
 
@@ -74,7 +74,7 @@ def _ensure_projects(batch_methods, methods):
         ]
         if not project:
             project = _safe_insert(
-                "Test Project", project_name=label,
+                "Test Item Catalog", project_name=label,
                 category=source.get("custom_test_category") or method.category,
                 aliases="\n".join(aliases), classification_status="已归类", active=1,
                 description=(source.get("description") or "").strip()
@@ -83,20 +83,20 @@ def _ensure_projects(batch_methods, methods):
             )
             by_key[key] = project
         else:
-            doc = frappe.get_doc("Test Project", project)
+            doc = frappe.get_doc("Test Item Catalog", project)
             current_aliases = set(_split_aliases(doc.aliases))
             for alias in aliases:
                 if alias not in current_aliases:
                     current_aliases.add(alias)
             if current_aliases != set(_split_aliases(doc.aliases)):
-                frappe.db.set_value("Test Project", project, "aliases", "\n".join(sorted(current_aliases)),
+                frappe.db.set_value("Test Item Catalog", project, "aliases", "\n".join(sorted(current_aliases)),
                                     update_modified=False)
             if not doc.category and (source.get("custom_test_category") or method.category):
-                frappe.db.set_value("Test Project", project, "category",
+                frappe.db.set_value("Test Item Catalog", project, "category",
                                     source.get("custom_test_category") or method.category,
                                     update_modified=False)
             if doc.classification_status != "已归类":
-                frappe.db.set_value("Test Project", project, "classification_status", "已归类",
+                frappe.db.set_value("Test Item Catalog", project, "classification_status", "已归类",
                                     update_modified=False)
         if method.name and frappe.db.get_value("Test Method", method.name, "test_project") != project:
             frappe.db.set_value("Test Method", method.name, "test_project", project, update_modified=False)
@@ -165,7 +165,7 @@ def _assign_projects_to_capabilities():
     if "detection_project" in columns and frappe.db.exists("DocType", "Detection Project"):
         project_by_name = {
             project_key(row.project_name): row.name
-            for row in frappe.get_all("Test Project", fields=["name", "project_name"])
+            for row in frappe.get_all("Test Item Catalog", fields=["name", "project_name"])
         }
         detection_projects = {
             row.name: row.project_name
@@ -184,7 +184,7 @@ def _assign_projects_to_capabilities():
 
 
 def _ensure_project_relations():
-    for project in frappe.get_all("Test Project", fields=["name", "condition_template"]):
+    for project in frappe.get_all("Test Item Catalog", fields=["name", "condition_template"]):
         standards = frappe.db.sql(
             """select test_standard, count(*) c from `tabLaboratory Capability`
                where test_project=%s and ifnull(test_standard,'')!=''
@@ -198,16 +198,16 @@ def _ensure_project_relations():
             project.name, as_dict=True,
         )
         existing_standards = set(frappe.get_all(
-            "Test Project Standard", filters={"parent": project.name}, pluck="test_standard"
+            "Test Item Catalog Standard", filters={"parent": project.name}, pluck="test_standard"
         ))
         existing_objects = set(frappe.get_all(
-            "Test Project Object", filters={"parent": project.name}, pluck="test_object"
+            "Test Item Catalog Object", filters={"parent": project.name}, pluck="test_object"
         ))
         method_standards = frappe.get_all(
             "Test Method", filters={"test_project": project.name, "default_standard": ["is", "set"]},
             pluck="default_standard", distinct=True, limit_page_length=0,
         )
-        doc = frappe.get_doc("Test Project", project.name)
+        doc = frappe.get_doc("Test Item Catalog", project.name)
         changed = False
         standard_names = {row.test_standard for row in standards} | set(method_standards)
         for standard in sorted(standard_names):
@@ -251,7 +251,7 @@ def _map_items_and_lines():
             project_name = detection_projects.get(project_key(source)) if source else None
             if project_name:
                 project = frappe.db.get_value(
-                    "Test Project", {"normalized_name": project_key(project_name)}, "name"
+                    "Test Item Catalog", {"normalized_name": project_key(project_name)}, "name"
                 )
         if project and not frappe.db.get_value("Item", row.name, "custom_reli_test_project"):
             frappe.db.set_value("Item", row.name, "custom_reli_test_project", project,
@@ -266,7 +266,7 @@ def _map_items_and_lines():
             ["test_project", "test_object", "test_standard"], as_dict=True,
         )
         if capability:
-            project_label = frappe.db.get_value("Test Project", capability.test_project, "project_name")
+            project_label = frappe.db.get_value("Test Item Catalog", capability.test_project, "project_name")
             frappe.db.set_value("Quotation Item", row.name, {
                 "custom_reli_test_project": capability.test_project,
                 "custom_reli_test_object": capability.test_object,
@@ -314,7 +314,7 @@ def _retire_intermediate_detection_project():
     if frappe.db.exists("DocType", "Detection Project"):
         frappe.db.set_value("DocType", "Detection Project", {
             "deprecated": 1,
-            "description": "旧预研检测项目，仅保留历史数据；业务统一使用 Test Project。",
+            "description": "旧预研检测项目，仅保留历史数据；业务统一使用 Test Item Catalog。",
         }, update_modified=False)
     field = frappe.db.get_value("DocField", {
         "parent": "Laboratory Capability", "fieldname": "detection_project"

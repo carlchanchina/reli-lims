@@ -8,7 +8,7 @@ graph TD
     C3["sel_p4_software_demo<br/>1 条 / 已发布 1"]
   end
 
-  subgraph PROJ["Test Project 120（全部已归类）"]
+  subgraph PROJ["Test Item Catalog 120（全部已归类）"]
     P1["长尾 5 个：振动 55 / 冲击 42 / 低温 40 / 盐雾 38 / 高温 35"]
     P2["中段：介电 34 / 外观 23 / 湿热 18 / 尺寸 15 / 绝缘 15"]
     P3["其余 ~110 个项目：1-2 条能力（median 2, mean 5.5）"]

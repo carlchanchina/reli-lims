@@ -86,7 +86,7 @@
       "fieldname": "standards",
       "fieldtype": "Table",
       "label": "检测依据",
-      "options": "Test Project Standard"
+      "options": "Test Item Catalog Standard"
     },
     {
       "fieldname": "objects_section",
@@ -97,7 +97,7 @@
       "fieldname": "objects",
       "fieldtype": "Table",
       "label": "检测对象",
-      "options": "Test Project Object"
+      "options": "Test Item Catalog Object"
     },
     {
       "fieldname": "relations_section",
@@ -113,7 +113,7 @@
   "index_web_pages_for_search": 1,
   "links": [],
   "module": "Reli LIMS",
-  "name": "Test Project",
+  "name": "Test Item Catalog",
   "naming_rule": "Expression (old style)",
   "permissions": [
     {

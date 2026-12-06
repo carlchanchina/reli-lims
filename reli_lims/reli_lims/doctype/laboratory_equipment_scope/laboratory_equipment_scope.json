@@ -12,7 +12,7 @@
       "fieldname": "test_project",
       "label": "检测项目",
       "fieldtype": "Link",
-      "options": "Test Project",
+      "options": "Test Item Catalog",
       "reqd": 1,
       "in_list_view": 1
     },

@@ -13,12 +13,12 @@ class TestCapabilityDictionary(IntegrationTestCase):
         super().setUp()
         suffix = uuid.uuid4().hex[:10]
         self.project = frappe.get_doc(
-            doctype="Test Project", project_name=f"统一低温试验 {suffix}",
+            doctype="Test Item Catalog", project_name=f"统一低温试验 {suffix}",
             category="气候环境试验", classification_status="已归类",
             condition_template='[{"key":"temperature","label":"温度","type":"number"}]',
         ).insert()
         self.other_project = frappe.get_doc(
-            doctype="Test Project", project_name=f"统一振动试验 {suffix}",
+            doctype="Test Item Catalog", project_name=f"统一振动试验 {suffix}",
             category="力学试验",
         ).insert()
         self.test_object = frappe.get_doc(
@@ -64,15 +64,15 @@ class TestCapabilityDictionary(IntegrationTestCase):
         self.assertEqual(counts["cap_count"], 2)
         self.assertEqual(counts["laboratory_count"], 2)
         self.assertEqual(counts["standard_count"], 2)
-        standards = {row.test_standard for row in frappe.get_doc("Test Project", self.project.name).standards}
+        standards = {row.test_standard for row in frappe.get_doc("Test Item Catalog", self.project.name).standards}
         self.assertEqual(standards, {self.standard_one.name, self.standard_two.name})
 
     def test_one_standard_can_serve_multiple_projects(self):
-        other = frappe.get_doc("Test Project", self.other_project.name)
+        other = frappe.get_doc("Test Item Catalog", self.other_project.name)
         other.append("standards", {"test_standard": self.standard_one.name})
         other.save()
         owners = frappe.get_all(
-            "Test Project Standard", filters={"test_standard": self.standard_one.name},
+            "Test Item Catalog Standard", filters={"test_standard": self.standard_one.name},
             pluck="parent", distinct=True,
         )
         self.assertGreaterEqual(set(owners), {self.project.name, self.other_project.name})

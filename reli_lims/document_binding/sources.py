@@ -19,7 +19,7 @@ def label_items(data):
     for row in data.get('items') or []:
         configuration = frappe.parse_json(row['technical_configuration']) if row.get('technical_configuration') else {}
         snapshot = configuration.get('snapshot') or {}
-        for field, doctype, display in (('test_project', 'Test Project', 'project_name'),
+        for field, doctype, display in (('test_project', 'Test Item Catalog', 'project_name'),
                                          ('test_object', 'Test Object', 'object_name'),
                                          ('test_method', 'Test Method', 'method_name'),
                                          ('standard', 'Test Standard', 'full_name')):

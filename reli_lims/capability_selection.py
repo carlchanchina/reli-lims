@@ -49,7 +49,7 @@ def _search_terms(term):
         for field in ("product_scope", "project_parameter", "capability_scope", "limitation", "industry")
     ]
     for doctype, field, fields in (
-        ("Test Project", "test_project", ("project_name", "aliases", "category")),
+        ("Test Item Catalog", "test_project", ("project_name", "aliases", "category")),
         ("Test Object", "test_object", ("object_name", "category", "aliases")),
         ("Test Standard", "test_standard", ("standard_code", "title", "full_name")),
         ("Laboratory Profile", "laboratory", ("laboratory_name",)),
@@ -70,7 +70,7 @@ def _search_terms(term):
 def effective_schema(row):
     schema = frappe.parse_json(row.get("condition_schema")) if row.get("condition_schema") else []
     if not schema and row.get("test_project"):
-        template = frappe.get_cached_value("Test Project", row.get("test_project"), "condition_template")
+        template = frappe.get_cached_value("Test Item Catalog", row.get("test_project"), "condition_template")
         schema = frappe.parse_json(template) if template else []
     return schema or DEFAULT_CONDITION
 
@@ -112,7 +112,7 @@ def labels(row):
     method_code = notes[len(prefix):] if notes and notes.startswith(prefix) else ""
     if method and method_code:
         method = method.removesuffix(f" [{method_code}]")
-    project = frappe.get_cached_value("Test Project", row.get("test_project"), "project_name") if row.get("test_project") else None
+    project = frappe.get_cached_value("Test Item Catalog", row.get("test_project"), "project_name") if row.get("test_project") else None
     test_object = frappe.get_cached_value("Test Object", row.get("test_object"), "object_name") if row.get("test_object") else None
     return {
         "method_label": method,
