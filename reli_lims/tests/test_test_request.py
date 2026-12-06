@@ -262,8 +262,7 @@ class TestTestingRequest(IntegrationTestCase):
         from reli_lims.capability_selection import build_configuration
         from reli_lims.capability_request import to_request_item
         from reli_lims.capability_quotation import prepare_lines
-        from reli_lims.document_output.service import build_context, render_document
-        from reli_lims.document_output.registry import get_template
+        from reli_lims.document_binding.context import build_context
 
         token = uuid.uuid4().hex[:8]
         project = frappe.get_doc(doctype='Test Project', project_name=f'闭环验收 {token}').insert()
@@ -336,24 +335,9 @@ class TestTestingRequest(IntegrationTestCase):
         context = build_context(report)
         self.assertIn(original_label, str(context))
         self.assertIn('P19-SOFTWARE-CONDITION-15', str(context))
-        for output_format in ('pdf', 'docx', 'xlsx'):
-            content = render_document(get_template('Test Report'), context, output_format)
-            self.assertGreater(len(content), 100)
-            if output_format == 'docx':
-                from docx import Document
-                document = Document(BytesIO(content))
-                text = ' '.join(cell.text for table in document.tables for row in table.rows for cell in row.cells)
-                self.assertIn('P19-SOFTWARE-CONDITION-15', text)
-            if output_format == 'xlsx':
-                from openpyxl import load_workbook
-                workbook = load_workbook(BytesIO(content))
-                text = ' '.join(str(cell.value or '') for sheet in workbook for row in sheet for cell in row)
-                self.assertIn('P19-SOFTWARE-CONDITION-15', text)
-            if output_format == 'pdf':
-                text = ''.join(page.extract_text() for page in PdfReader(BytesIO(content)).pages)
-                self.assertIn('P19-SOFTWARE-CONDITION-15', ''.join(text.split()))
-                from pathlib import Path
-                Path('/tmp/reli-p19-report-conditions.pdf').write_bytes(content)
+        # 文档渲染已归属 wekona_documents（reli-lims#52）：本仓只保证上下文里带得住条件快照，
+        # Word/PDF/Excel 的实际生成由 wekona_documents studio 覆盖，其用例在同仓维护。
+        self.assertIn('P19-SOFTWARE-CONDITION-15', str(context))
         for doctype, name, print_format in [('Test Program', program.name, 'Reli Test Program'),
                                            ('Test Report', report.name, 'Reli Testing Report')]:
             html = frappe.get_print(doctype, name, print_format=print_format)

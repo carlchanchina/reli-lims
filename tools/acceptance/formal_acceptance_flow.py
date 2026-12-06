@@ -476,7 +476,8 @@ def main():
           and report.customer == customer and report.project == program.project,
           f"{report.name} → {report.test_request}")
 
-    from reli_lims.document_output.service import build_context, source_document
+    from reli_lims.document_binding.context import build_context
+    from reli_lims.document_binding.sources import source_document
     context = build_context(source_document("Test Report", report.name))
     rendered = json.dumps(context, ensure_ascii=False, default=str)
     check("报告上下文包含样品与条件", "控制盒 KZH-833" in rendered and "-40" in rendered,
