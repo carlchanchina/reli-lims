@@ -199,7 +199,7 @@ class TestP4OrdersEquipment(test_test_request.TestTestingRequest):
         self.assertEqual(stored.custom_reli_capability, quote.items[0].custom_reli_capability)
 
     def test_customer_print_projection_omits_internal_metadata(self):
-        from reli_lims.document_output.mapping.quotation import build_context
+        from reli_lims.document_binding.mapping.quotation import build_context
 
         data = self.quotation.as_dict()
         data["items"][0].update(custom_reli_capability="PRIVATE-CAP", custom_reli_configuration={

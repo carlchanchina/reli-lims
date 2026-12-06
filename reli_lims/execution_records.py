@@ -60,8 +60,9 @@ def list_records(text=None, start=0):
 
 
 def print_context(doc):
-    from reli_lims.document_output.service import source_document, build_context, label_items
-    from reli_lims.document_output.mapping.common import context
+    from reli_lims.document_binding.context import build_context
+    from reli_lims.document_binding.mapping.common import context
+    from reli_lims.document_binding.sources import label_items, source_document
     if doc.doctype == "Test Report":
         return build_context(source_document("Test Report", doc.name))
     if doc.doctype != "Test Program":
