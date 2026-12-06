@@ -71,6 +71,8 @@ doc_events["Test Request"]["on_trash"] = "reli_lims.customer_share.prevent_linke
 
 # P4 extends ERPNext commercial documents and Asset without replacing their models.
 after_migrate.append("reli_lims.p4_setup.after_migrate")
+# 检测大纲 AI 助手的受限账号：只读 DocPerm + 仅经 Tool API 写 Draft（#37）。
+after_migrate.append("reli_lims.ai_tools_setup.after_migrate")
 # 委托单 ↔ 上游报价/销售订单的标准 DocType Link 索引（只填空值，不改业务数据）。
 after_migrate.append("reli_lims.request_links.after_migrate")
 # 索引是派生缓存：每日对账把绕过保存钩子的写（db.set_value、导入、裸 SQL）修回来。
