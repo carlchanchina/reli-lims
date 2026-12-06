@@ -4,6 +4,7 @@ from pathlib import Path
 import frappe
 
 from reli_lims.crm_navigation import (
+    add_missing_shortcut_blocks,
     convert_workspace,
     is_crm_doctype_row,
     merge_crm_shortcuts,
@@ -35,9 +36,10 @@ def _signature(rows):
 
 
 def enforce_crm_navigation():
-    """把商务中心的 CRM 入口固定为 FCRM URL，避免站点旧数据退回 Desk 表单。
+    """把商务中心的 CRM 入口固定为唯一的「打开 CRM」，避免站点旧数据退回 Desk 表单。
 
-    只改 CRM 入口：站点管理员新增的非 CRM 卡片与快捷方式保持原样。
+    只处理 CRM 入口：标签已不再属于 canonical 的 /crm/ 历史行会被清掉，
+    站点管理员新增的非 CRM 卡片与快捷方式保持原样。
     """
     if not frappe.db.exists("Workspace", COMMERCIAL_WORKSPACE):
         return
@@ -61,6 +63,9 @@ def enforce_crm_navigation():
         doc.content or "[]",
         {row.get("label") for row in new_shortcuts},
         {row.get("label") for row in new_links if row.get("type") == "Card Break"},
+    )
+    content = add_missing_shortcut_blocks(
+        content, {row.get("label") for row in new_shortcuts}
     )
     if (_signature(current_links) == _signature(new_links)
             and _signature(current_shortcuts) == _signature(new_shortcuts)

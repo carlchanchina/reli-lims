@@ -76,10 +76,7 @@ class TestCrmNavigation(unittest.TestCase):
             with self.subTest(link=row.get('label')):
                 self.assertIn(row.get('link_type'), (None, 'DocType', 'Page', 'Report'))
                 self.assertNotIn('url', row)
-        expected = {
-            '询价跟进': '/crm/deals', '联系人': '/crm/contacts',
-            '客户组织': '/crm/organizations', '线索': '/crm/leads', '商机': '/crm/deals',
-        }
+        expected = {'打开 CRM': '/crm/deals'}
         rows = {row['label']: row for row in definition['shortcuts']
                 if row.get('url', '').startswith('/crm/')}
         self.assertEqual({label: row['url'] for label, row in rows.items()}, expected)
@@ -89,12 +86,52 @@ class TestCrmNavigation(unittest.TestCase):
             self.assertNotIn('doc_view', row)
         shortcut_labels = {row['label'] for row in definition['shortcuts']}
         card_labels = {row['label'] for row in definition['links'] if row['type'] == 'Card Break'}
+        self.assertEqual(shortcut_labels, {'返回 RELI LIMS V2', '客户与询价', '报价单',
+                                           '客户确认', '销售订单', '打开 CRM'})
+        used = set()
         for block in json.loads(definition['content']):
             with self.subTest(block=block['id']):
                 if block['type'] == 'shortcut':
                     self.assertIn(block['data']['shortcut_name'], shortcut_labels)
+                    used.add(block['data']['shortcut_name'])
                 if block['type'] == 'card':
                     self.assertIn(block['data']['card_name'], card_labels)
+        # 每个快捷方式都要在 content 里有对应 block，不留孤儿行。
+        self.assertEqual(used, shortcut_labels)
+
+    def test_legacy_fifteen_row_workspace_collapses_to_six(self):
+        from reli_lims.crm_navigation import merge_crm_shortcuts
+        definition = json.loads(COMMERCIAL_WORKSPACE.read_text(encoding='utf-8'))
+        canonical = {
+            row['label']: row for row in definition['shortcuts']
+            if row.get('url', '').startswith('/crm/')
+        }
+        # 真实历史脏数据：10 条基础 + 5 条重复的 /crm 入口（旧版 after_migrate 留下）
+        legacy = [
+            {'type': 'URL', 'label': '返回 RELI LIMS V2', 'url': '/desk/reli-lims/reli-lims-v2'},
+            {'type': 'DocType', 'label': '客户与询价', 'link_to': 'Customer', 'doc_view': 'List'},
+            {'type': 'URL', 'label': '询价跟进', 'url': '/crm/deals'},
+            {'type': 'DocType', 'label': '报价单', 'link_to': 'Quotation', 'doc_view': 'List'},
+            {'type': 'DocType', 'label': '客户确认', 'link_to': 'Test Request', 'doc_view': 'List'},
+            {'type': 'DocType', 'label': '销售订单', 'link_to': 'Sales Order', 'doc_view': 'List'},
+            {'type': 'URL', 'label': '客户组织', 'url': '/crm/organizations'},
+            {'type': 'URL', 'label': '联系人', 'url': '/crm/contacts'},
+            {'type': 'URL', 'label': '线索', 'url': '/crm/leads'},
+            {'type': 'URL', 'label': '商机', 'url': '/crm/deals'},
+            {'type': 'URL', 'label': '询价跟进', 'url': '/crm/deals'},
+            {'type': 'URL', 'label': '客户组织', 'url': '/crm/organizations'},
+            {'type': 'URL', 'label': '联系人', 'url': '/crm/contacts'},
+            {'type': 'URL', 'label': '线索', 'url': '/crm/leads'},
+            {'type': 'URL', 'label': '商机', 'url': '/crm/deals'},
+        ]
+        merged = merge_crm_shortcuts(legacy, canonical)
+        self.assertEqual(len(merged), 6)
+        self.assertEqual([row['label'] for row in merged if str(row.get('url', '')).startswith('/crm/')],
+                         ['打开 CRM'])
+        self.assertEqual({row['label'] for row in merged},
+                         {'返回 RELI LIMS V2', '客户与询价', '报价单', '客户确认', '销售订单', '打开 CRM'})
+        # 幂等：再跑一次结果不变，也不会把 15 行重新长出来
+        self.assertEqual(merge_crm_shortcuts(merged, canonical), merged)
 
     def test_conversion_is_copying_and_idempotent(self):
         from reli_lims.crm_navigation import convert_workspace, desk_crm_targets
@@ -139,6 +176,19 @@ class TestCrmNavigation(unittest.TestCase):
         self.assertEqual([row['label'] for row in replaced], ['商机', '线索'])
         self.assertEqual(replaced[0]['url'], '/crm/deals')
         self.assertNotIn('link_to', replaced[0])
+
+    def test_missing_canonical_shortcut_block_is_appended_once(self):
+        from reli_lims.crm_navigation import add_missing_shortcut_blocks
+        # 站点历史 content 里没有「打开 CRM」区块，prune 只会删不会补
+        legacy = json.dumps([{'id': 'commercial-s0', 'type': 'shortcut',
+                              'data': {'shortcut_name': '客户与询价', 'col': 4}}])
+        labels = {'客户与询价', '报价单', '打开 CRM'}
+        content = add_missing_shortcut_blocks(legacy, labels)
+        names = [block['data']['shortcut_name'] for block in json.loads(content)
+                 if block['type'] == 'shortcut']
+        self.assertEqual(names, ['客户与询价', '打开 CRM', '报价单'])
+        # 幂等：再跑一次不会重复追加
+        self.assertEqual(add_missing_shortcut_blocks(content, labels), content)
 
     def test_bootinfo_exposes_routes_without_framework(self):
         from reli_lims.crm_navigation import BOOTINFO_FIELD, extend_bootinfo
