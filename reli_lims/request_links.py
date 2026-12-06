@@ -11,6 +11,14 @@ itself to the next surviving request when that one goes away: it is navigation,
 not business state. The request itself keeps the authoritative `quotation` /
 `sales_order` values, and the index never shadows them.
 
+Only `_write()` / `_settle()` (raw SQL) may move the index. It is a normal
+column on a normal commercial document, and Frappe writes every column back on
+save, so a Quotation opened before a request claimed it would carry a stale
+empty value and wipe the index on its next save. `preserve_index()` runs from
+`validate` and from `before_update_after_submit` (submitted documents skip
+`validate`) on both source doctypes and restores the stored value; the daily
+`reconcile()` repairs whatever slips past both, such as `frappe.db.set_value`.
+
 Deleting a draft must stay possible, so `release_sources()` runs from
 `on_trash` - before Frappe's own link check - and hands the index on instead of
 letting the new Link field block the delete.
@@ -67,6 +75,26 @@ def _settle(doctype, name, expected, exclude=None):
     _write(doctype, name, first_request(doctype, name, exclude), expected)
 
 
+def preserve_index(doc, method=None):
+    """Undo any client-side change to the index during an ordinary save.
+
+    A form loaded before a request claimed its source still carries the old
+    (usually empty) value, and `Document.save` writes every column back, so the
+    claim would silently disappear. The stored value wins here; real claimants
+    go through `_write`, which runs raw SQL and never passes through a hook.
+
+    Registered on both `validate` (draft saves) and `before_update_after_submit`
+    (Frappe skips `validate` when a submitted document is saved, yet still
+    writes the whole row). Direct writes - `frappe.db.set_value`, imports, raw
+    SQL - bypass both and are repaired by the daily `reconcile()`.
+    """
+    if not _has_index(doc.doctype):
+        return
+    stored = frappe.db.get_value(doc.doctype, doc.name, SOURCE_FIELD) if doc.name else None
+    if (doc.get(SOURCE_FIELD) or None) != (stored or None):
+        doc.set(SOURCE_FIELD, stored)
+
+
 def sync_sources(doc, previous=None):
     """Index the request on its sources, and settle indexes it left behind."""
     current = source_names(doc)
@@ -104,8 +132,13 @@ def release_sources(doc):
             where `custom_reli_request`=%s""", doc.name)
 
 
-def after_migrate():
-    """Backfill the index and repair values left dangling by older deletes."""
+def reconcile():
+    """Backfill blank indexes and repair values left dangling by older deletes.
+
+    Idempotent and cheap enough for a daily run, which is the backstop for
+    every write path the save-time guard cannot see (`frappe.db.set_value`,
+    import, raw SQL). Deliberately does not clear the cache.
+    """
     for doctype, fieldname in SOURCE_FIELDS:
         if not _has_index(doctype):
             continue
@@ -118,12 +151,21 @@ def after_migrate():
             if source in seen:
                 continue
             seen.add(source)
+            if frappe.db.get_value(doctype, source, SOURCE_FIELD) == row.get("name"):
+                continue  # 已经指向正确，不再每天发一条空 UPDATE
             _write(doctype, source, row.get("name"), expected="")
+        # 索引列上不套 ifnull()，否则 search_index 用不上、每天全表扫两遍。
         for row in frappe.db.sql(
                 f"""select source.name, source.`{SOURCE_FIELD}`
                 from `tab{doctype}` source
                 left join `tabTest Request` request on request.name = source.`{SOURCE_FIELD}`
-                where ifnull(source.`{SOURCE_FIELD}`, '') != '' and request.name is null""",
+                where source.`{SOURCE_FIELD}` is not null and source.`{SOURCE_FIELD}` != ''
+                and request.name is null""",
                 as_dict=True):
             _settle(doctype, row.get("name"), row.get(SOURCE_FIELD))
+
+
+def after_migrate():
+    """Reconcile at migrate time, when the field may just have been created."""
+    reconcile()
     frappe.clear_cache()

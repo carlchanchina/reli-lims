@@ -415,6 +415,7 @@
       "label": "来源报价",
       "in_list_view": 1,
       "no_copy": 1,
+      "search_index": 1,
       "description": "无报价单也可手工创建委托；不自动复制商品行作为样品或检测项目。"
     },
     {
@@ -423,7 +424,8 @@
       "options": "Sales Order",
       "label": "来源销售订单",
       "in_list_view": 1,
-      "no_copy": 1
+      "no_copy": 1,
+      "search_index": 1
     },
     {
       "fieldname": "step_customer",
