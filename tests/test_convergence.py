@@ -1,9 +1,13 @@
 from datetime import date
+import importlib
 import json
 from pathlib import Path
 import re
+import sys
+import types
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock, patch
 from reli_lims.request_scope import validate_scope, receipt_data
 
 
@@ -173,3 +177,222 @@ class TestCrmNavigation(unittest.TestCase):
         for source in (js, COMMERCIAL_WORKSPACE.read_text(encoding='utf-8')):
             self.assertNotIn('http://', source)
             self.assertNotIn('https://', source)
+
+    def test_customer_followup_entry_is_crm_organization(self):
+        """客户跟进的唯一入口是 CRM Organization 列表/详情，不是裸客户 360 页。"""
+        from reli_lims.crm_navigation import doc_route, list_route
+        definition = json.loads(COMMERCIAL_WORKSPACE.read_text(encoding='utf-8'))
+        urls = {row['label']: row['url'] for row in definition['shortcuts'] if row.get('url')}
+        self.assertEqual(urls['客户组织'], '/crm/organizations')
+        self.assertEqual(urls['商机'], '/crm/deals')
+        self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
+        self.assertEqual(doc_route('CRM Organization', '示例企业'),
+                         '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')
+        # 工作台卡片里也保留客户组织入口，不能只剩列表快捷方式
+        blocks = {block['data'].get('shortcut_name') for block in json.loads(definition['content'])
+                  if block['type'] == 'shortcut'}
+        self.assertIn('客户组织', blocks)
+
+    def test_sources_have_no_bare_customer_360_route(self):
+        """禁止工作台/前端脚本回流裸 /crm-customer-360 入口。
+
+        只扫会承载 URL 的前端与工作台定义；说明性文字（注释、文档）不算入口。
+        """
+        offenders = []
+        for path in sorted((ROOT / 'reli_lims').rglob('*')):
+            if not path.is_file() or path.suffix not in ('.js', '.json', '.html'):
+                continue
+            if 'crm-customer-360' in path.read_text(encoding='utf-8', errors='ignore'):
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [])
+
+
+class TestCommercialPickerScope(unittest.TestCase):
+    """商业选择器必须锁定公司（报价/订单还须锁定客户），不跨公司跨客户取值。
+
+    实验室角色不持有 Customer / Quotation / Sales Order 的 DocPerm，选择器是
+    唯一数据出口；一旦 filters 缺失就放行，等于把其它公司的客户与单据暴露出去。
+    """
+
+    def setUp(self):
+        self.defaults = {'user': None, 'global': None}
+        self.companies = ['Company A']
+        self.customers = [['CUST-A', '客户甲']]
+        self.orders = []
+        self.quotations = []
+        self.deals = {}
+
+        frappe_stub = types.ModuleType('frappe')
+        frappe_stub._ = lambda message: message
+        frappe_stub.PermissionError = PermissionError
+        frappe_stub.parse_json = json.loads
+
+        def throw(message, exc=None):
+            raise (exc or ValueError)(message)
+
+        frappe_stub.throw = throw
+        frappe_stub.whitelist = lambda *args, **kwargs: (lambda fn: fn)
+        frappe_stub.session = SimpleNamespace(user='lab.engineer@example.com')
+        frappe_stub.get_roles = lambda user=None: ['Lab Engineer']
+        frappe_stub.defaults = SimpleNamespace(
+            get_user_default=lambda key: self.defaults['user'] if key == 'Company' else None,
+            get_global_default=lambda key: self.defaults['global'] if key == 'company' else None,
+        )
+        frappe_stub.get_list = Mock(side_effect=lambda *a, **k: list(self.companies))
+        frappe_stub.get_all = Mock(side_effect=self._get_all)
+        frappe_stub.db = SimpleNamespace(
+            sql=Mock(side_effect=self._sql),
+            has_column=Mock(side_effect=lambda doctype, column: True),
+            exists=Mock(return_value=False),
+            get_value=Mock(return_value=None),
+        )
+        origin_stub = types.ModuleType('reli_lims.quotation_origin')
+        origin_stub.CRM_DEAL = 'CRM Deal'
+        origin_stub.deal_names_for_customer = lambda customer: list(self.deals.get(customer, []))
+        origin_stub.fulfillable_exists_sql = lambda alias: f'fulfillable({alias})'
+        origin_stub.quotation_customer_map = lambda rows: {row.name: row.party_name for row in rows}
+
+        self.frappe = frappe_stub
+        self.patcher = patch.dict(sys.modules, {'frappe': frappe_stub,
+                                               'reli_lims.quotation_origin': origin_stub})
+        self.patcher.start()
+        self.addCleanup(self.patcher.stop)
+        package = sys.modules.get('reli_lims')
+        self.original_module = getattr(package, 'commercial_access', None)
+        sys.modules.pop('reli_lims.commercial_access', None)
+        self.addCleanup(self._restore_module, package)
+        self.api = importlib.import_module('reli_lims.commercial_access')
+
+    def _restore_module(self, package):
+        """把包属性与 sys.modules 一起还原，避免假 frappe 模块泄漏给后续测试。"""
+        sys.modules.pop('reli_lims.commercial_access', None)
+        if package is None:
+            return
+        if self.original_module is not None:
+            setattr(package, 'commercial_access', self.original_module)
+        elif hasattr(package, 'commercial_access'):
+            delattr(package, 'commercial_access')
+
+    def _sql(self, query, params=None, **kwargs):
+        if 'tabCustomer' in query:
+            return [SimpleNamespace(name=name, customer_name=label)
+                    for name, label in self.customers]
+        return list(self.quotations)
+
+    def _get_all(self, doctype, **kwargs):
+        if doctype == 'Sales Order':
+            return [SimpleNamespace(**row) for row in self.orders]
+        return []
+
+    def pick_customer(self, filters):
+        return self.api.customer_query('Customer', '华', 'name', 0, 20, filters)
+
+    def pick_quotation(self, filters, txt=None):
+        return self.api.quotation_query('Quotation', txt, 'name', 0, 20, filters)
+
+    def pick_order(self, filters):
+        return self.api.sales_order_query('Sales Order', 'SO', 'name', 0, 20, filters)
+
+    # ------------------------------------------------------------------ 客户选择器
+
+    def test_customer_picker_projects_only_name_and_customer_name(self):
+        rows = self.pick_customer({'company': 'Company A'})
+        query, params = self.frappe.db.sql.call_args.args[:2]
+        self.assertIn('select c.name, c.customer_name', query)
+        self.assertIn('c.name like %(txt)s', query)
+        self.assertEqual(rows, [['CUST-A', '客户甲']])
+
+    def test_customer_picker_bounds_by_company_restriction(self):
+        """按 ERPNext 16 的 restrict_to_companies + allowed_companies 收敛。"""
+        self.pick_customer({'company': 'Company A'})
+        query, params = self.frappe.db.sql.call_args.args[:2]
+        self.assertIn('ifnull(c.restrict_to_companies, 0) = 0', query)
+        self.assertIn("cr.parenttype = 'Customer'", query)
+        self.assertIn("cr.parentfield = 'allowed_companies'", query)
+        self.assertIn('cr.company = %(company)s', query)
+        self.assertNotIn('c.company', query, 'Customer 没有 company 列')
+        self.assertEqual(params['company'], 'Company A')
+
+    def test_customer_picker_without_company_omits_company_param(self):
+        self.companies = ['Company A', 'Company B']
+        self.pick_customer({'company': None})
+        query, params = self.frappe.db.sql.call_args.args[:2]
+        self.assertIn('ifnull(c.restrict_to_companies, 0) = 0', query)
+        self.assertNotIn('cr.company = %(company)s', query)
+        self.assertNotIn('company', params)
+
+    def test_customer_picker_on_legacy_schema_skips_company_restriction(self):
+        """没有 restrict_to_companies 列的旧版本不做公司收敛，但也不能报错。"""
+        self.frappe.db.has_column = Mock(return_value=False)
+        rows = self.pick_customer({'company': 'Company A'})
+        query, _params = self.frappe.db.sql.call_args.args[:2]
+        self.assertNotIn('restrict_to_companies', query)
+        self.assertEqual(rows, [['CUST-A', '客户甲']])
+
+    # ------------------------------------------------------------ 报价 / 销售订单
+
+    def test_quotation_picker_needs_explicit_customer_and_company(self):
+        self.assertEqual(self.pick_quotation({'company': 'Company A'}), [])
+        self.frappe.db.sql.assert_not_called()
+        self.companies = ['Company A', 'Company B']
+        self.assertEqual(self.pick_quotation({'customer': 'CUST-A'}), [])
+        self.frappe.db.sql.assert_not_called()
+
+    def test_quotation_picker_falls_back_to_default_company(self):
+        self.defaults['user'] = 'Company A'
+        self.pick_quotation({'customer': 'CUST-A'})
+        self.assertEqual(self.frappe.db.sql.call_args.args[1]['company'], 'Company A')
+        self.frappe.db.sql.reset_mock()
+        self.defaults['user'] = None
+        self.defaults['global'] = 'Only Co'
+        self.companies = ['Only Co']
+        self.pick_quotation({'customer': 'CUST-A', 'company': None})
+        self.assertEqual(self.frappe.db.sql.call_args.args[1]['company'], 'Only Co')
+
+    def test_quotation_picker_survives_missing_company_read_permission(self):
+        self.frappe.get_list = Mock(side_effect=self.frappe.PermissionError('nope'))
+        self.assertEqual(self.pick_quotation({'customer': 'CUST-A'}), [])
+        self.frappe.db.sql.assert_not_called()
+
+    def test_quotation_sql_is_bounded_to_customer_company_and_submitted(self):
+        self.quotations = [SimpleNamespace(name='Q-1', transaction_date='2026-12-01',
+                                          quotation_to='Customer', party_name='CUST-A')]
+        rows = self.pick_quotation({'customer': 'CUST-A', 'company': 'Company A'})
+        query, params = self.frappe.db.sql.call_args.args[:2]
+        self.assertIn('q.docstatus = 1', query)
+        self.assertIn('q.company = %(company)s', query)
+        self.assertIn('q.party_name = %(customer)s', query)
+        self.assertEqual(params['company'], 'Company A')
+        self.assertEqual(params['customer'], 'CUST-A')
+        self.assertEqual(rows, [['Q-1', 'Q-1｜2026-12-01｜CUST-A']])
+
+    def test_quotation_sql_only_accepts_deals_of_the_same_customer(self):
+        self.deals = {'CUST-A': ['DEAL-1']}
+        self.pick_quotation({'customer': 'CUST-A', 'company': 'Company A'})
+        query, params = self.frappe.db.sql.call_args.args[:2]
+        self.assertIn("q.quotation_to = 'CRM Deal'", query)
+        self.assertIn('q.party_name in %(deals)s', query)
+        self.assertNotIn('DEAL-2', query)
+        self.assertEqual(params['deals'], ('DEAL-1',))
+
+    def test_order_picker_is_bounded_to_customer_company_and_submitted(self):
+        self.orders = [{'name': 'SO-1', 'transaction_date': '2026-12-02', 'customer': 'CUST-A'}]
+        rows = self.pick_order({'customer': 'CUST-A', 'company': 'Company A'})
+        kwargs = self.frappe.get_all.call_args.kwargs
+        self.assertEqual(kwargs['filters'],
+                         {'docstatus': 1, 'customer': 'CUST-A', 'company': 'Company A'})
+        self.assertEqual(kwargs['fields'], ['name', 'transaction_date', 'customer'])
+        self.assertEqual(rows, [['SO-1', 'SO-1｜2026-12-02｜CUST-A']])
+        self.frappe.get_all.reset_mock()
+        self.assertEqual(self.pick_order({'company': 'Company A'}), [])
+        self.frappe.get_all.assert_not_called()
+
+    def test_pickers_refuse_non_lab_users(self):
+        self.frappe.get_roles = lambda user=None: ['Sales User']
+        for call in (lambda: self.pick_customer({'company': 'Company A'}),
+                     lambda: self.pick_quotation({'customer': 'CUST-A', 'company': 'Company A'}),
+                     lambda: self.pick_order({'customer': 'CUST-A', 'company': 'Company A'})):
+            with self.assertRaises(PermissionError):
+                call()
+        self.frappe.get_all.assert_not_called()
+        self.frappe.db.sql.assert_not_called()

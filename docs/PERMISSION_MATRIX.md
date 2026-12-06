@@ -37,14 +37,15 @@ ERPNext 的 `Sales User` 覆盖 **60 个单据**（报价、销售订单、客�
 
 | 需求 | 实现 | 暴露字段 |
 | --- | --- | --- |
-| 委托选择客户 | `commercial_access.customer_query` | 编号、客户名称 |
+| 委托选择客户 | `commercial_access.customer_query` | 编号、客户名称（按 ERPNext 公司限制收敛：未勾选 `restrict_to_companies` 的客户 + `allowed_companies` 含当前公司的客户） |
 | 委托选择报价 | `commercial_access.quotation_query` | 编号、日期、客户 |
 | 委托选择销售订单 | `commercial_access.sales_order_query` | 编号、日期、客户 |
 | 报价来源校验 | `quotation_facts` / `sales_order_facts` | 状态、客户、公司 |
 | 报价行转委托行 | `quotation_detail` / `quotation_line` | 行号、数量、能力、技术快照 |
 
-不返回价格、税额、折扣、其它客户单据。调用方必须持实验室角色，且报价/订单必须
-属于所选客户与公司、状态为已提交。
+不返回价格、税额、折扣、其它客户单据。调用方必须持实验室角色；客户选择器按公司限制
+收敛（旧版 ERPNext 无 `restrict_to_companies` 列时退回不收敛），报价/订单必须同时
+属于所选客户与公司、状态为已提交，缺少客户或公司上下文时返回空集。
 
 `Test Request.validate` 的客户/公司校验从「需要 Customer 读权限」改为「必须真实存在」，
 因为实验室角色本来就没有 Customer 的 DocPerm，而客户名称已经写在委托单上。

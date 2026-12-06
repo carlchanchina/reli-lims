@@ -1,0 +1,76 @@
+"""商业选择器在真实站点上的回归（CT104 `bench run-tests` 执行）。
+
+离线单测用 stub 断言 SQL 形状，但无法证明字段真实存在。``Customer`` 没有
+``company`` 列；公司维度是 ERPNext 16 的 ``restrict_to_companies`` +
+``allowed_companies``。这里建真实客户再调用选择器，把"能不能用、有没有越界"
+落到站点上验证。
+"""
+import uuid
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from reli_lims import commercial_access
+
+
+class TestCommercialAccessPicker(IntegrationTestCase):
+    def setUp(self):
+        super().setUp()
+        self.token = uuid.uuid4().hex[:8]
+        self.group = frappe.get_doc(
+            dict(doctype="Customer Group", customer_group_name=f"选择器分组 {self.token}",
+                 parent_customer_group="All Customer Groups", is_group=0)
+        ).insert()
+        self.customer = frappe.get_doc(
+            dict(doctype="Customer", customer_name=f"选择器客户 {self.token}",
+                 customer_type="Company", customer_group=self.group.name,
+                 territory="All Territories")
+        ).insert()
+
+    def pick(self, token, company):
+        return commercial_access.customer_query("Customer", token, "name", 0, 20,
+                                               {"company": company})
+
+    def ensure_companies(self, count=2):
+        """CT104 往往只有一家公司；按 ``test_quotation_origin`` 的先例自建。"""
+        companies = frappe.get_all("Company", pluck="name", limit_page_length=count)
+        while len(companies) < count:
+            token = uuid.uuid4().hex[:6]
+            companies.append(
+                frappe.get_doc(
+                    dict(doctype="Company", company_name=f"选择器验收公司 {token}",
+                         abbr=f"P{token[:4]}".upper(), default_currency="USD",
+                         country="United States", chart_of_accounts="Standard")
+                ).insert().name
+            )
+        return companies[:count]
+
+    def test_customer_picker_ignores_unknown_company_and_returns_rows(self):
+        """按不存在的公司过滤时不能 500；未受限客户对所有公司可用。"""
+        rows = self.pick(self.token, "不存在的公司")
+        self.assertIn([self.customer.name, self.customer.customer_name], rows)
+
+    def test_restricted_customer_is_hidden_from_other_companies(self):
+        """勾选「限制公司」的客户只能在自己被允许的公司里选到。"""
+        if not frappe.db.has_column("Customer", "restrict_to_companies"):
+            self.skipTest("当前 ERPNext 版本没有公司限制字段")
+        home, other = self.ensure_companies(2)
+        restricted = frappe.get_doc(
+            dict(doctype="Customer", customer_name=f"受限客户 {self.token}",
+                 customer_type="Company", customer_group=self.group.name,
+                 territory="All Territories", restrict_to_companies=1,
+                 allowed_companies=[dict(company=home)])
+        ).insert()
+
+        visible_home = {row[0] for row in self.pick(self.token, home)}
+        visible_other = {row[0] for row in self.pick(self.token, other)}
+        self.assertIn(restricted.name, visible_home)
+        self.assertNotIn(restricted.name, visible_other)
+
+    def test_order_picker_returns_empty_without_customer_without_error(self):
+        self.assertEqual(
+            commercial_access.sales_order_query(
+                "Sales Order", None, "name", 0, 20, {"company": "不存在的公司"}
+            ),
+            [],
+        )
