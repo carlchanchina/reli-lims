@@ -84,17 +84,33 @@ def require_capability_reader():
     require_bridge()
 
 
+def portal_adapter_scope(user=None):
+    """Whether this request must be narrowed to the portal-adapter view of ``Item``.
+
+    ``frappe.get_roles("Administrator")`` returns **every role in the site**, and
+    ``integration_setup.after_migrate`` creates ``LIMS Portal Adapter`` on every
+    site. Deciding by role name alone therefore classifies Administrator (and every
+    background job, migrate and test that runs as it) as the adapter: list queries
+    are silently emptied by ``1=0`` while document-level ``has_permission`` still
+    passes through the Administrator short-circuit — "the record opens, the list is
+    empty". Internal identities must be exempted before the role is inspected.
+    """
+    user = user or frappe.session.user
+    if user in {"Guest", "Administrator"}:
+        return False
+    return "LIMS Portal Adapter" in frappe.get_roles(user)
+
+
 def item_permission(doc, user=None, ptype=None):
     user = user or frappe.session.user
-    if "LIMS Portal Adapter" not in frappe.get_roles(user):
+    if not portal_adapter_scope(user):
         return True
     return (user == frappe.conf.get("reli_lims_portal_bridge_user") and ptype == "read"
             and doc.name == frappe.flags.get("reli_lims_portal_item"))
 
 
 def item_query(user=None):
-    user = user or frappe.session.user
-    if "LIMS Portal Adapter" in frappe.get_roles(user):
+    if portal_adapter_scope(user):
         # Portal adapter reads explicit Item records only, never enumerates them.
         return "1=0"
     return ""

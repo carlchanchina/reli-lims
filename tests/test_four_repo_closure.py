@@ -150,6 +150,25 @@ class EvidenceAndPermissions(unittest.TestCase):
             self.assertFalse(api.upload_permission(Row(name="UPL-1"), ptype="read"))
             self.assertFalse(api.item_permission(Row(name="ITEM-1"), ptype="read"))
 
+    def test_administrator_holding_every_role_is_not_scoped_as_portal_adapter(self):
+        """`get_roles("Administrator")` 返回站点全部角色，其中就有适配器角色。
+
+        角色由 `integration_setup.after_migrate` 在每个站点创建，若只看角色名，
+        Administrator（含 migrate / 后台任务 / 测试）的 Item 列表会被 `1=0` 静默清空，
+        而单条记录因为 has_permission 的 Administrator 短路仍可读。
+        """
+        with module("integration_access") as (api, frappe):
+            frappe.session.user = "Administrator"
+            frappe.get_roles.return_value = [
+                "Administrator", "System Manager", "LIMS Portal Adapter", "Mercur Integration",
+            ]
+            self.assertEqual(api.item_query(), "")
+            self.assertTrue(api.item_permission(Row(name="ITEM-1"), ptype="read"))
+            frappe.session.user = "Guest"
+            self.assertEqual(api.item_query(), "")
+            frappe.session.user = "bridge@example.invalid"
+            self.assertEqual(api.item_query(), "1=0", "真正的门户适配器身份仍必须禁止枚举")
+
     def test_reparse_never_reuses_approval_of_previous_parse(self):
         with module("portal_capabilities") as (api, frappe):
             request = Row(document="DOC-1", parse_run="NEW-PARSE", previous_request="OLD-UPLOAD",
@@ -223,6 +242,17 @@ class FulfillmentCapacity(unittest.TestCase):
             doc = Row(name="REQ-new", docstatus=0, items=rows)
             with self.assertRaisesRegex(ValueError, "CAPACITY_CONFLICT"):
                 api.validate_line_capacity(rows[0], doc)
+
+    def test_over_quantity_message_keeps_both_lab_text_and_machine_code(self):
+        """委托单填报人看到中文原因，门户仍能按机器码识别同一次冲突。"""
+        with module("quotation_origin") as (api, frappe):
+            self.prepare(frappe)
+            row = Row(source_quotation="Q-1", source_quotation_item="LINE-1", requested_quantity=4)
+            doc = Row(name="REQ-new", docstatus=0, items=[row])
+            with self.assertRaises(ValueError) as caught:
+                api.validate_line_capacity(row, doc)
+            self.assertIn("超过报价数量", str(caught.exception))
+            self.assertIn("CAPACITY_CONFLICT", str(caught.exception))
 
 
 if __name__ == "__main__":
