@@ -15,7 +15,9 @@ Only `_write()` / `_settle()` (raw SQL) may move the index. It is a normal
 column on a normal commercial document, and Frappe writes every column back on
 save, so a Quotation opened before a request claimed it would carry a stale
 empty value and wipe the index on its next save. `preserve_index()` runs from
-`validate` on both source doctypes and restores the stored value.
+`validate` and from `before_update_after_submit` (submitted documents skip
+`validate`) on both source doctypes and restores the stored value; the daily
+`reconcile()` repairs whatever slips past both, such as `frappe.db.set_value`.
 
 Deleting a draft must stay possible, so `release_sources()` runs from
 `on_trash` - before Frappe's own link check - and hands the index on instead of
@@ -78,10 +80,13 @@ def preserve_index(doc, method=None):
 
     A form loaded before a request claimed its source still carries the old
     (usually empty) value, and `Document.save` writes every column back, so the
-    claim would silently disappear and - because `sync_sources` skips unchanged
-    sources - stay gone until the next migrate. The stored value wins here;
-    real claimants go through `_write`, which runs raw SQL and never passes
-    through `validate`.
+    claim would silently disappear. The stored value wins here; real claimants
+    go through `_write`, which runs raw SQL and never passes through a hook.
+
+    Registered on both `validate` (draft saves) and `before_update_after_submit`
+    (Frappe skips `validate` when a submitted document is saved, yet still
+    writes the whole row). Direct writes - `frappe.db.set_value`, imports, raw
+    SQL - bypass both and are repaired by the daily `reconcile()`.
     """
     if not _has_index(doc.doctype):
         return
@@ -127,8 +132,13 @@ def release_sources(doc):
             where `custom_reli_request`=%s""", doc.name)
 
 
-def after_migrate():
-    """Backfill the index and repair values left dangling by older deletes."""
+def reconcile():
+    """Backfill blank indexes and repair values left dangling by older deletes.
+
+    Idempotent and cheap enough for a daily run, which is the backstop for
+    every write path the save-time guard cannot see (`frappe.db.set_value`,
+    import, raw SQL). Deliberately does not clear the cache.
+    """
     for doctype, fieldname in SOURCE_FIELDS:
         if not _has_index(doctype):
             continue
@@ -149,4 +159,9 @@ def after_migrate():
                 where ifnull(source.`{SOURCE_FIELD}`, '') != '' and request.name is null""",
                 as_dict=True):
             _settle(doctype, row.get("name"), row.get(SOURCE_FIELD))
+
+
+def after_migrate():
+    """Reconcile at migrate time, when the field may just have been created."""
+    reconcile()
     frappe.clear_cache()

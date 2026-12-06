@@ -97,13 +97,22 @@ class SchemaTest(unittest.TestCase):
                 self.assertTrue(fields[name].get('search_index'))
 
     def test_source_saves_restore_the_index(self):
-        """上游单据的保存流程必须挂上 preserve_index，否则旧值会抹掉连接。"""
+        """草稿走 validate，已提交单据的保存走 update_after_submit，两处都要挂上。"""
         hooks = importlib.import_module('reli_lims.hooks')
+        handler = 'reli_lims.request_links.preserve_index'
         for doctype_name in ('Quotation', 'Sales Order'):
             with self.subTest(doctype=doctype_name):
                 validate = hooks.doc_events[doctype_name]['validate']
                 handlers = [validate] if isinstance(validate, str) else validate
-                self.assertIn('reli_lims.request_links.preserve_index', handlers)
+                # 必须是最后一个：后面的 handler 若写这个字段，还原就被覆盖了。
+                self.assertEqual(handlers[-1], handler)
+                self.assertEqual(
+                    hooks.doc_events[doctype_name]['before_update_after_submit'], handler)
+
+    def test_index_is_reconciled_daily(self):
+        """绕过保存钩子的写入（db.set_value、导入、裸 SQL）最多一天修回来。"""
+        hooks = importlib.import_module('reli_lims.hooks')
+        self.assertIn('reli_lims.request_links.reconcile', hooks.scheduler_events['daily'])
 
     def test_fulfilment_shortcut_excludes_unconfirmed_requests(self):
         definition = json.loads(FULFILLMENT.read_text(encoding='utf-8'))
@@ -195,7 +204,8 @@ class StubCase(unittest.TestCase):
         self.db = FakeDb(self.requests, self.sources)
         self.frappe.db = self.db
         self.frappe.get_all = self._get_all
-        self.frappe.clear_cache = lambda: None
+        self.clears = []
+        self.frappe.clear_cache = lambda: self.clears.append(1)
         self.patcher = patch.dict(sys.modules, {'frappe': self.frappe})
         self.patcher.start()
         self.addCleanup(self.patcher.stop)
@@ -329,6 +339,14 @@ class IndexTest(StubCase):
         self.module.after_migrate()
         self.assertEqual(self.sources[('Quotation', 'QT-1')], 'REQ-00001')
         self.assertIsNone(self.sources[('Sales Order', 'SO-9')])
+        self.assertEqual(self.clears, [1])
+
+    def test_daily_reconcile_repairs_without_clearing_the_site_cache(self):
+        self.request(name='REQ-00001', quotation='QT-1')
+        self.sources[('Quotation', 'QT-1')] = None  # 被 db.set_value 抹掉
+        self.module.reconcile()
+        self.assertEqual(self.sources[('Quotation', 'QT-1')], 'REQ-00001')
+        self.assertEqual(self.clears, [])
 
 
 class PreserveIndexTest(StubCase):

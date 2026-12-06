@@ -73,6 +73,8 @@ doc_events["Test Request"]["on_trash"] = "reli_lims.customer_share.prevent_linke
 after_migrate.append("reli_lims.p4_setup.after_migrate")
 # 委托单 ↔ 上游报价/销售订单的标准 DocType Link 索引（只填空值，不改业务数据）。
 after_migrate.append("reli_lims.request_links.after_migrate")
+# 索引是派生缓存：每日对账把绕过保存钩子的写（db.set_value、导入、裸 SQL）修回来。
+scheduler_events["daily"].append("reli_lims.request_links.reconcile")
 doc_events["Item"] = {"validate": "reli_lims.sales_order_testing.validate_item"}
 doc_events["Quotation"]["validate"] = ["reli_lims.sales_order_testing.validate_lines", "reli_lims.capability_quotation.validate"]
 doc_events["Sales Order"] = {
@@ -84,10 +86,13 @@ doc_events["Sales Order"] = {
     "on_cancel": "reli_lims.sales_order_testing.changed",
 }
 # 上游索引字段只由 request_links 的裸 SQL 维护：普通表单保存会把打开时读到的旧值
-# 原样写回，抹掉已有连接，所以两个来源单据都要在保存前把它还原成库里的值。
+# 原样写回，抹掉已有连接。草稿走 validate，已提交单据的保存走 update_after_submit
+# （Frappe 跳过了 validate 但仍写整行），两条路径都要把它还原成库里的值。
 doc_events["Quotation"]["validate"].append("reli_lims.request_links.preserve_index")
 doc_events["Sales Order"]["validate"] = [
-    "reli_lims.request_links.preserve_index", doc_events["Sales Order"]["validate"]]
+    doc_events["Sales Order"]["validate"], "reli_lims.request_links.preserve_index"]
+for _source in ("Quotation", "Sales Order"):
+    doc_events[_source]["before_update_after_submit"] = "reli_lims.request_links.preserve_index"
 doc_events["Test Request"]["validate"] = ["reli_lims.capability_request.validate", "reli_lims.sales_order_testing.validate_request_source"]
 doc_events["Asset"] = {"validate": "reli_lims.equipment.validate_asset"}
 doc_events["Test Program"]["validate"] = "reli_lims.equipment.validate_execution"
