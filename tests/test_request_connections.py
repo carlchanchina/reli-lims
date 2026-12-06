@@ -131,11 +131,13 @@ class SchemaTest(unittest.TestCase):
 class FakeDb:
     """模拟 `update ... where ifnull(field,'')=%s` 的比较写入。"""
 
-    def __init__(self, requests, sources, columns=('Quotation', 'Sales Order')):
+    def __init__(self, requests, sources,
+                 columns=('Quotation', 'Sales Order', 'Sales Order Item')):
         self.requests = requests
         self.sources = sources
         self.columns = set(columns)
         self.updates = []
+        self.released_items = []
 
     def has_column(self, doctype, column):
         return doctype in self.columns
@@ -144,6 +146,9 @@ class FakeDb:
         return self.sources.get((doctype, name))
 
     def sql(self, query, params=None, **kwargs):
+        if 'tabSales Order Item' in query:
+            self.released_items.append(params)
+            return []
         if query.lstrip().startswith('update'):
             value, name, expected = params
             doctype = 'Quotation' if 'tabQuotation' in query else 'Sales Order'
@@ -258,20 +263,30 @@ class IndexTest(unittest.TestCase):
                                  previous=first)
         self.assertEqual(self.sources[('Quotation', 'QT-OLD')], 'REQ-00009')
 
-    def test_deleting_the_indexed_draft_repoints_to_a_surviving_request(self):
+    def test_releasing_a_deleted_draft_repoints_to_a_surviving_request(self):
         first = self.request(quotation='QT-1')
         survivor = self.request(name='REQ-00002', quotation='QT-1', creation='2026-12-02')
         self.module.sync_sources(first)
-        self.forget(first.name)
-        self.module.after_delete(first)
+        self.module.release_sources(first)
         self.assertEqual(self.sources[('Quotation', 'QT-1')], survivor.name)
 
-    def test_deleting_the_last_request_clears_the_index(self):
+    def test_releasing_the_last_request_clears_the_index(self):
         first = self.request(quotation='QT-1')
         self.module.sync_sources(first)
-        self.forget(first.name)
-        self.module.after_delete(first)
+        self.module.release_sources(first)
         self.assertIsNone(self.sources[('Quotation', 'QT-1')])
+
+    def test_release_also_clears_the_generated_order_item_pointer(self):
+        """销售订单行的 custom_reli_request 同样会挡住删除，必须一起交还。"""
+        first = self.request(sales_order='SO-1')
+        self.module.release_sources(first)
+        self.assertEqual(self.db.released_items, ['REQ-00001'])
+
+    def test_release_leaves_an_index_owned_by_another_request(self):
+        first = self.request(quotation='QT-1')
+        self.sources[('Quotation', 'QT-1')] = 'REQ-00009'
+        self.module.release_sources(first)
+        self.assertEqual(self.sources[('Quotation', 'QT-1')], 'REQ-00009')
 
     def test_after_migrate_backfills_first_request_and_repairs_dangling_values(self):
         self.request(name='REQ-00002', quotation='QT-1', creation='2026-12-02')

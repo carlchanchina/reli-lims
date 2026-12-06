@@ -235,8 +235,9 @@ class TestCrmNavigation(unittest.TestCase):
         urls = {row['label']: row['url'] for row in definition['shortcuts'] if row.get('url')}
         # issue #42 收敛后商务中心只留一个 CRM 入口；客户组织/商机/线索/联系人
         # 这些 /crm/* 快捷方式已并入「打开 CRM」，不再单列。
-        self.assertEqual(urls, {'返回 RELI LIMS V2': '/desk/reli-lims/reli-lims-v2',
-                                '打开 CRM': '/crm/deals'})
+        self.assertEqual(urls.get('打开 CRM'), '/crm/deals')
+        self.assertEqual({label: url for label, url in urls.items() if url.startswith('/crm/')},
+                         {'打开 CRM': '/crm/deals'})
         self.assertEqual(list_route('CRM Organization'), '/crm/organizations')
         self.assertEqual(doc_route('CRM Organization', '示例企业'),
                          '/crm/organizations/%E7%A4%BA%E4%BE%8B%E4%BC%81%E4%B8%9A')

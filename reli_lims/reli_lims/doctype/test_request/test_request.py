@@ -113,19 +113,11 @@ class TestRequest(Document):
         self.db_set({'project': project, 'confirmed_by': frappe.session.user,
                      'confirmed_on': now_datetime()}, update_modified=False)
 
-    def after_insert(self):
-        # 标准 DocType Link 需要上游单据持有回指字段；委托单是唯一权威来源。
-        from reli_lims.request_links import sync_sources
-        sync_sources(self)
-
     def on_update(self):
+        # 标准 DocType Link 需要上游单据持有回指字段；插入与修改都由这里收敛，
+        # insert 之后的 on_update 也会跑，不必再挂 after_insert。
         from reli_lims.request_links import sync_sources
         sync_sources(self, self.get_doc_before_save())
-
-    def after_delete(self):
-        # 草稿可删；上游索引不能因此悬挂在已删除的委托上。
-        from reli_lims.request_links import after_delete
-        after_delete(self)
 
     def before_update_after_submit(self):
         frappe.throw(_('已确认的检测委托内容不可修改。'))
@@ -136,3 +128,7 @@ class TestRequest(Document):
     def on_trash(self):
         if self.docstatus:
             frappe.throw(_('已确认的检测委托单不能删除。'))
+        # 上游回指字段是测试新增的 Link，必须在 Frappe 的入链检查之前交还，
+        # 否则「有来源的草稿」会变成删不掉的数据。
+        from reli_lims.request_links import release_sources
+        release_sources(self)

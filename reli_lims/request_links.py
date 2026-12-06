@@ -6,9 +6,14 @@ one read-only, hidden index field that points back at a request.
 
 A source document may legitimately own more than one request (split groups,
 partial capacity) while the index holds a single value. The index therefore
-always names the earliest *surviving* request of that source: it is navigation,
+names the first request that claimed it among those still alive, and hands
+itself to the next surviving request when that one goes away: it is navigation,
 not business state. The request itself keeps the authoritative `quotation` /
 `sales_order` values, and the index never shadows them.
+
+Deleting a draft must stay possible, so `release_sources()` runs from
+`on_trash` - before Frappe's own link check - and hands the index on instead of
+letting the new Link field block the delete.
 """
 import frappe
 
@@ -78,13 +83,22 @@ def sync_sources(doc, previous=None):
             _write(doctype, name, doc.name, expected="")
 
 
-def after_delete(doc):
-    """Only drafts are deletable; never let a source point at a deleted row."""
+def release_sources(doc):
+    """Hand the upstream index on before the request row disappears.
+
+    Frappe checks incoming Link fields after `on_trash`, so the index has to
+    stop pointing here first; otherwise a sourced draft could never be deleted.
+    Draft sales-order requests also carry the item-level pointer that the
+    generator wrote, which blocks the delete in the same way.
+    """
     for doctype, name in source_names(doc).items():
         if not _has_index(doctype):
             continue
         if frappe.db.get_value(doctype, name, SOURCE_FIELD) == doc.name:
-            _settle(doctype, name, doc.name)
+            _settle(doctype, name, doc.name, exclude=doc.name)
+    if frappe.db.has_column("Sales Order Item", "custom_reli_request"):
+        frappe.db.sql("""update `tabSales Order Item` set `custom_reli_request`=NULL
+            where `custom_reli_request`=%s""", doc.name)
 
 
 def after_migrate():
