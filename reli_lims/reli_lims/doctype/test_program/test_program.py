@@ -96,3 +96,7 @@ class TestProgram(Document):
                 frappe.throw(_('尚未开始的检测方案只能处于草稿或已批准状态。'))
             if self.status == 'Approved' and (not previous or previous.status != 'Approved'):
                 require_role('Lab Manager')
+        # 放在状态推导之后：AI 草稿的阻断项必须在任何一次离开 Draft 之前被人工清掉，
+        # 而 AI 服务账号本身永远没有推进状态的权力。
+        from reli_lims.ai_tools import guard_program
+        guard_program(self, previous)

@@ -18,7 +18,19 @@
     "items",
     "sample_assignments",
     "notes",
-    "test_request"
+    "test_request",
+    "ai_section",
+    "ai_generated",
+    "ai_agent",
+    "ai_model",
+    "ai_generated_on",
+    "ai_revision",
+    "ai_blocking_count",
+    "ai_warning_count",
+    "ai_interpretation_document",
+    "ai_interpretation_version",
+    "ai_interpretation_hash",
+    "ai_audit_snapshot"
   ],
   "fields": [
     {
@@ -101,6 +113,90 @@
       "options": "Test Request",
       "read_only": 1,
       "unique": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_section",
+      "fieldtype": "Section Break",
+      "label": "AI 追溯（只读）",
+      "collapsible": 1,
+      "description": "由检测大纲 AI 助手写入；人工接手后不再改写。"
+    },
+    {
+      "fieldname": "ai_generated",
+      "fieldtype": "Check",
+      "label": "AI 生成草稿",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_agent",
+      "fieldtype": "Data",
+      "label": "生成 Agent",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_model",
+      "fieldtype": "Data",
+      "label": "调用模型（调用方自报）",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_generated_on",
+      "fieldtype": "Datetime",
+      "label": "生成时间",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_revision",
+      "fieldtype": "Int",
+      "label": "AI 修订号",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_blocking_count",
+      "fieldtype": "Int",
+      "label": "阻断风险数",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_warning_count",
+      "fieldtype": "Int",
+      "label": "警告风险数",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_interpretation_document",
+      "fieldtype": "Data",
+      "label": "标准解读文档",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_interpretation_version",
+      "fieldtype": "Data",
+      "label": "标准解读版本",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_interpretation_hash",
+      "fieldtype": "Data",
+      "label": "标准解读摘要",
+      "read_only": 1,
+      "no_copy": 1
+    },
+    {
+      "fieldname": "ai_audit_snapshot",
+      "fieldtype": "Long Text",
+      "label": "审核清单快照",
+      "read_only": 1,
       "no_copy": 1
     }
   ],
