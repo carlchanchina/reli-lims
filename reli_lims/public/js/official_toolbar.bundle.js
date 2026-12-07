@@ -23,23 +23,32 @@
     const REMOVE_GROUPS = ['文档工作台', 'Document Studio', '高级文档生成'];
     const tries = [0, 300, 1000, 2500, 5000, 8000, 12000];
 
-    const toolbar = (frm) => frm.page && frm.page.wrapper
-        && (frm.page.wrapper.querySelector('.page-head .custom-actions')
-            || frm.page.wrapper.querySelector('.page-head'));
+    const toolbar = (frm) => {
+        // v16 里工具栏可能挂在路由 page 上、不在表单 wrapper 内，两处都找一遍
+        const scopes = [];
+        if (frm.page && frm.page.wrapper) scopes.push(frm.page.wrapper);
+        scopes.push(document);
+        for (const scope of scopes) {
+            const found = scope.querySelector('.page-head .custom-actions');
+            if (found) return found;
+        }
+        return null;
+    };
 
     const strip = (frm) => {
         if (!frm) return;
         const $area = toolbar(frm);
-        if (!$area) return;
         // 先用 DOM 兜底摘掉按钮/分组，避免不同 app 版本分组名不一致
-        $area.querySelectorAll('.inner-group-button[data-label]').forEach((group) => {
-            const label = decodeURIComponent(group.getAttribute('data-label') || '');
-            if (REMOVE_GROUPS.includes(label)) group.remove();
-        });
-        $area.querySelectorAll('.inner-button, .inner-group-button').forEach((item) => {
-            const text = (item.textContent || '').trim();
-            if (REMOVE_LABELS.includes(text) || REMOVE_GROUPS.includes(text)) item.remove();
-        });
+        if ($area) {
+            $area.querySelectorAll('.inner-group-button[data-label]').forEach((group) => {
+                const label = decodeURIComponent(group.getAttribute('data-label') || '');
+                if (REMOVE_GROUPS.includes(label)) group.remove();
+            });
+            $area.querySelectorAll('.inner-button, .inner-group-button').forEach((item) => {
+                const text = (item.textContent || '').trim();
+                if (REMOVE_LABELS.includes(text) || REMOVE_GROUPS.includes(text)) item.remove();
+            });
+        }
         // 再同步 frappe 内部的按钮登记表；单个失败不能影响整体清理
         if (typeof frm.remove_custom_button === 'function') {
             REMOVE_LABELS.forEach((label) => {
