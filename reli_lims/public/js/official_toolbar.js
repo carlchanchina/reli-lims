@@ -23,29 +23,31 @@
     const REMOVE_GROUPS = ['文档工作台', 'Document Studio', '高级文档生成'];
     const tries = [0, 300, 1000, 2500, 5000];
 
+    const toolbar = (frm) => frm.page && frm.page.wrapper
+        && (frm.page.wrapper.querySelector('.page-head .custom-actions')
+            || frm.page.wrapper.querySelector('.page-head'));
+
     const strip = (frm) => {
         if (!frm || typeof frm.remove_custom_button !== 'function') return;
         REMOVE_LABELS.forEach((label) => frm.remove_custom_button(__(label)));
-        const $toolbar = frm.page && frm.page.wrapper
-            && frm.page.wrapper.querySelector('.page-head .custom-btn-group');
-        if (!$toolbar) return;
+        const $area = toolbar(frm);
+        if (!$area) return;
         // 兜底：按文案摘掉漏网的按钮/分组，避免不同 suite 版本分组名不一致
-        $toolbar.querySelectorAll('.btn-group, button').forEach((el) => {
-            const text = (el.textContent || '').trim();
-            if (REMOVE_LABELS.includes(text)) el.remove();
+        $area.querySelectorAll('.inner-group-button[data-label]').forEach((group) => {
+            const label = decodeURIComponent(group.getAttribute('data-label') || '');
+            if (REMOVE_GROUPS.includes(label)) group.remove();
         });
-        $toolbar.querySelectorAll('.btn-group').forEach((group) => {
-            const text = (group.textContent || '').trim();
-            if (REMOVE_GROUPS.some((name) => text === name || text.startsWith(name))) group.remove();
+        $area.querySelectorAll('.inner-button, .inner-group-button').forEach((item) => {
+            const text = (item.textContent || '').trim();
+            if (REMOVE_LABELS.includes(text) || REMOVE_GROUPS.includes(text)) item.remove();
         });
     };
 
     const watch = (frm) => {
-        const $toolbar = frm.page && frm.page.wrapper
-            && frm.page.wrapper.querySelector('.page-head .custom-btn-group');
-        if (!$toolbar || typeof MutationObserver !== 'function') return;
+        const $area = toolbar(frm);
+        if (!$area || typeof MutationObserver !== 'function') return;
         const observer = new MutationObserver(() => strip(frm));
-        observer.observe($toolbar, { childList: true, subtree: true });
+        observer.observe($area, { childList: true, subtree: true });
         setTimeout(() => observer.disconnect(), 6000);
     };
 
