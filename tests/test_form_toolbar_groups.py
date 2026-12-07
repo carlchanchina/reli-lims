@@ -92,10 +92,11 @@ class OfficialToolbarTest(unittest.TestCase):
         source = (JS_DIR / "official_toolbar.js").read_text(encoding="utf-8")
         for doctype in ["Quotation", "Sales Order", "Test Request", "Test Report"]:
             self.assertIn(doctype, source)
-        self.assertIn("remove_custom_button(__('生成 PDF'))", source)
-        self.assertIn("remove_custom_button(__('高级文档生成'), __('Document Studio'))", source)
-        # suite 在本仓之后加载，移除必须延后一拍。
-        self.assertIn("setTimeout(", source)
+        self.assertIn("REMOVE_LABELS = ['生成 PDF']", source)
+        self.assertIn("'文档工作台'", source)
+        # suite 在本仓之后加载，移除必须延后并重试。
+        self.assertIn("const tries = [0, ", source)
+        self.assertIn("MutationObserver", source)
 
     def test_suite_latest_output_is_overridden_quietly(self):
         """suite 的「最近生成文档」区块改走本仓只读入口，避免无权限时弹红色错误。"""

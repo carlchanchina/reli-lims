@@ -2,9 +2,10 @@
 
    - 次要动作统一进 ⋯ 菜单（扉页官方菜单），不占工具栏。
    - suite 的 Document Studio 会给报价单/销售订单等单据再挂一个「生成 PDF」一级按钮
-     和一个「高级文档生成」(Document Studio 分组)：前者与原生打印重复，后者属于本仓
-     业务不需要的文档中心入口，在全部 refresh 处理器跑完后摘掉，不修改 suite 源码。
-   - reli_lims 在 suite 之前加载，所以移除必须延后一拍。 */
+     和一个「文档工作台」分组（内含「高级文档生成」）：前者与原生打印重复，后者属于
+     本仓业务不需要的文档中心入口，在全部 refresh 处理器跑完后摘掉，不改 suite 源码。
+   - reli_lims 在 suite 之前加载，suite 可能晚一拍才挂按钮，所以按时间点重试并短暂
+     监听工具栏变化，直到这几个按钮不再出现。 */
 
 (() => {
     window.reli_lims = window.reli_lims || {};
@@ -18,13 +19,41 @@
         frm.add_custom_button(label, action);
     };
 
+    const REMOVE_LABELS = ['生成 PDF'];
+    const REMOVE_GROUPS = ['文档工作台', 'Document Studio', '高级文档生成'];
+    const tries = [0, 300, 1000, 2500, 5000];
+
+    const strip = (frm) => {
+        if (!frm || typeof frm.remove_custom_button !== 'function') return;
+        REMOVE_LABELS.forEach((label) => frm.remove_custom_button(__(label)));
+        const $toolbar = frm.page && frm.page.wrapper
+            && frm.page.wrapper.querySelector('.page-head .custom-btn-group');
+        if (!$toolbar) return;
+        // 兜底：按文案摘掉漏网的按钮/分组，避免不同 suite 版本分组名不一致
+        $toolbar.querySelectorAll('.btn-group, button').forEach((el) => {
+            const text = (el.textContent || '').trim();
+            if (REMOVE_LABELS.includes(text)) el.remove();
+        });
+        $toolbar.querySelectorAll('.btn-group').forEach((group) => {
+            const text = (group.textContent || '').trim();
+            if (REMOVE_GROUPS.some((name) => text === name || text.startsWith(name))) group.remove();
+        });
+    };
+
+    const watch = (frm) => {
+        const $toolbar = frm.page && frm.page.wrapper
+            && frm.page.wrapper.querySelector('.page-head .custom-btn-group');
+        if (!$toolbar || typeof MutationObserver !== 'function') return;
+        const observer = new MutationObserver(() => strip(frm));
+        observer.observe($toolbar, { childList: true, subtree: true });
+        setTimeout(() => observer.disconnect(), 6000);
+    };
+
     for (const doctype of ['Quotation', 'Sales Order', 'Test Request', 'Test Report']) {
         frappe.ui.form.on(doctype, {
             refresh(frm) {
-                setTimeout(() => {
-                    frm.remove_custom_button(__('生成 PDF'));
-                    frm.remove_custom_button(__('高级文档生成'), __('Document Studio'));
-                }, 0);
+                tries.forEach((delay) => setTimeout(() => strip(frm), delay));
+                setTimeout(() => watch(frm), 0);
             }
         });
     }
