@@ -6,9 +6,12 @@ const vm = require('node:vm');
 const SCRIPT = 'reli_lims/public/js/document_output.js';
 
 function load({templates = [{name: 'commission', title: '检测委托单',
-    formats: ['pdf', 'docx'], default_format: 'pdf'}], fail = false, failList = false} = {}) {
+    formats: ['pdf', 'docx'], default_format: 'pdf'}], fail = false, failList = false,
+    latest = {generation: 'DSG-1', title: '检测报价单', file_url: '/private/files/qtn.pdf'},
+    latestFails = false} = {}) {
     const handlers = {}, calls = [], messages = [];
-    let dialog, button;
+    let dialog;
+    const buttons = {};
     const frappe = {ui: {form: {on(dt, events) {handlers[dt] = events;}}, Dialog: class {
         constructor(config) {this.config = config; dialog = this;}
         show() {} hide() {this.hidden = true;}
@@ -23,6 +26,10 @@ function load({templates = [{name: 'commission', title: '检测委托单',
             if (failList) throw Error('method not deployed');
             return {message: templates};
         }
+        if (options.method.endsWith('latest_output.latest')) {
+            if (latestFails) throw Error('Insufficient Permission for Generated Document');
+            return {message: latest};
+        }
         if (fail) throw Error('wekona_documents unavailable');
         return {message: {generation: 'GEN-1', file_name: '委托单.pdf',
             file_url: '/private/files/commission.pdf'}};
@@ -33,10 +40,11 @@ function load({templates = [{name: 'commission', title: '检测委托单',
     return {handlers, calls, messages, form: () => {
         const frm = {doc: {name: 'SOURCE-1', modified: '2026-12-06 10:00:00'},
             perm: [{read: 1, print: 1}], is_new: () => false, is_dirty: () => frm.dirty,
-            dirty: false, add_custom_button(label, cb) {assert.equal(label, '生成文档'); button = cb;},
+            dirty: false, add_custom_button(label, cb) {buttons[label] = cb;},
             reload_doc() {}};
         return frm;
-    }, click: () => button(), dialog: () => dialog, fail: v => (fail = v)};
+    }, click: (label = '生成文档') => buttons[label](), dialog: () => dialog,
+    fail: v => (fail = v), buttons: () => buttons};
 }
 
 test('three native forms share one dialog that delegates rendering to wekona_documents', async () => {
@@ -109,4 +117,43 @@ test('a missing list_source_templates reports itself instead of failing silently
     assert.equal(ui.calls.length, 1);
     assert.equal(ui.dialog(), undefined);
     assert.match(ui.messages.at(-1), /读取文档模板失败/);
+});
+
+test('recent output comes from the reli_lims entry point, not wekona_documents', async () => {
+    const ui = load();
+    const frm = ui.form();
+    ui.handlers['Quotation'].refresh(frm);
+
+    await ui.click('最近生成文档');
+
+    const call = ui.calls.at(-1);
+    assert.ok(call.method.endsWith('reli_lims.latest_output.latest'));
+    assert.deepEqual(JSON.parse(JSON.stringify(call.args)),
+        {source_doctype: 'Quotation', source_name: 'SOURCE-1'});
+    assert.equal(ui.messages.at(-1).indicator, 'gray');
+    assert.match(ui.messages.at(-1).message, /qtn\.pdf/);
+});
+
+test('a denied or broken recent-output call degrades to a gray note instead of a red error', async () => {
+    const ui = load({latestFails: true});
+    const frm = ui.form();
+    ui.handlers['Test Request'].refresh(frm);
+
+    await ui.click('最近生成文档');
+
+    const last = ui.messages.at(-1);
+    assert.equal(last.indicator, 'gray');
+    assert.doesNotMatch(String(last.message), /Insufficient Permission/);
+    assert.match(String(last.message), /还没有可查看的生成文档/);
+});
+
+test('an empty recent output shows a gray empty state', async () => {
+    const ui = load({latest: {}});
+    const frm = ui.form();
+    ui.handlers['Test Report'].refresh(frm);
+
+    await ui.click('最近生成文档');
+
+    assert.equal(ui.messages.at(-1).indicator, 'gray');
+    assert.match(String(ui.messages.at(-1).message), /还没有可查看的生成文档/);
 });

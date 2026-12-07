@@ -86,6 +86,34 @@ if (!frappe.reli_document_output_registered) {
                     });
                     dialog.show();
                 });
+                // 最近一次生成的文档：查 reli_lims 自己的统一入口（#72）。
+                // 产出实际写在 suite 的 DS Generation，旧接口查 Generated Document 恒空，
+                // 且无该 DocType 读权限时抛 PermissionError 弹红色错误——这里一律降级成灰色提示。
+                frm.add_custom_button(__('最近生成文档'), async () => {
+                    let latest = {};
+                    try {
+                        const response = await frappe.call({
+                            method: 'reli_lims.latest_output.latest',
+                            args: {source_doctype: doctype, source_name: frm.doc.name}
+                        });
+                        latest = (response && response.message) || {};
+                    } catch (error) {
+                        // 「没权限看产出」与「还没生成」对使用者是同一件事：不报错。
+                        latest = {};
+                    }
+                    const href = latest.file_url || latest.drive_route;
+                    if (!latest.generation && !href) {
+                        frappe.msgprint({title: __('最近生成文档'),
+                            message: __('还没有可查看的生成文档。'), indicator: 'gray'});
+                        return;
+                    }
+                    const label = latest.title || latest.file_name || latest.generation;
+                    frappe.msgprint({title: __('最近生成文档'), indicator: 'gray',
+                        message: href
+                            ? `<a href="${frappe.utils.escape_html(href)}" target="_blank" rel="noopener">` +
+                              `${frappe.utils.escape_html(label)}</a>`
+                            : frappe.utils.escape_html(label)});
+                });
             }
         });
     }
