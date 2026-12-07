@@ -35,6 +35,36 @@ def _signature(rows):
     ]
 
 
+def merge_canonical_links(current, canonical):
+    """把定义里新增的卡片链接补进站点，已存在的不动。
+
+    ``enforce_crm_navigation`` 原来只处理 CRM 入口，社区的商务中心因此停在
+    旧卡片（客户/地址/销售订单）上，缺「报价单」。这里按 canonical 的顺序补齐
+    缺失的 Link 行：插在它在 canonical 里的前一条之后，保持「地址 → 报价单 →
+    销售订单」的阅读顺序；管理员自行加的行原样保留，函数幂等。
+    """
+    rows = [dict(row) for row in current or []]
+    keys = {(row.get("type"), row.get("link_to"), row.get("label")) for row in rows}
+    previous_key = None
+    for expected in canonical or []:
+        key = (expected.get("type"), expected.get("link_to"), expected.get("label"))
+        if key in keys:
+            previous_key = key
+            continue
+        if expected.get("type") != "Link":
+            previous_key = key
+            continue
+        position = 0
+        if previous_key is not None:
+            for index, row in enumerate(rows):
+                if (row.get("type"), row.get("link_to"), row.get("label")) == previous_key:
+                    position = index + 1
+        rows.insert(position, dict(expected))
+        keys.add(key)
+        previous_key = key
+    return rows
+
+
 def enforce_crm_navigation():
     """把商务中心的 CRM 入口固定为唯一的「打开 CRM」，避免站点旧数据退回 Desk 表单。
 
@@ -57,6 +87,8 @@ def enforce_crm_navigation():
     new_links = prune_empty_cards(
         [row for row in current_links if not is_crm_doctype_row(row)]
     )
+    # 定义里新增的卡片链接（如商务中心的「报价单」）要补进站点，否则老站点永远少一张卡。
+    new_links = merge_canonical_links(new_links, expected.get("links") or [])
     new_shortcuts = merge_crm_shortcuts(current_shortcuts, crm_shortcuts)
 
     content = prune_content_blocks(
@@ -100,10 +132,19 @@ def enforce_workspaces():
         if changes:
             frappe.db.set_value("Workspace", name, changes, update_modified=False)
     for row in frappe.get_all("Workspace", filters={"module": "Reli LIMS"},
-                              fields=["name", "label", "is_hidden"], limit_page_length=0):
-        if row.name not in canonical and not row.is_hidden:
-            # 重复入口不删除（保留历史链接可用），只在侧边栏隐藏。
-            frappe.db.set_value("Workspace", row.name, {"is_hidden": 1}, update_modified=False)
+                              fields=["name", "label", "is_hidden", "sequence_id"],
+                              limit_page_length=0):
+        # frappe.get_all 返回 dict，不是 Document 对象：用属性访问会 AttributeError，
+        # 这曾让整段「隐藏重复工作区」静默失效（Testing Center 一直和 V2 争 sequence 1）。
+        name = row["name"]
+        if name not in canonical:
+            # 重复入口不删除（保留历史链接可用），只在侧边栏隐藏；
+            # 同时把序号挪到 99，避免它继续和 RELI LIMS V2 争 sequence 1。
+            if row.get("is_hidden") and float(row.get("sequence_id") or 0) == 99:
+                continue
+            frappe.db.set_value("Workspace", name,
+                                {"is_hidden": 1, "sequence_id": 99},
+                                update_modified=False)
 
 
 def after_migrate():

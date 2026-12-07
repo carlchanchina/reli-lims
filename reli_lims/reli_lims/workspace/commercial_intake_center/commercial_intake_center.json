@@ -42,6 +42,12 @@
     {
       "type": "Link",
       "link_type": "DocType",
+      "link_to": "Quotation",
+      "label": "报价单"
+    },
+    {
+      "type": "Link",
+      "link_type": "DocType",
       "link_to": "Sales Order",
       "label": "销售订单"
     }
