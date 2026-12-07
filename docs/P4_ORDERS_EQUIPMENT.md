@@ -10,7 +10,7 @@
 
 ## 商业链
 
-询价 → ERPNext Quotation → 授权销售人员记录客户接受凭据 → ERPNext Sales Order → 正式提交 → 自动生成 Test Request 草稿 → 原生免登录 Web Form 补充样品与要求 → 客户确认 → 实验室审核 → Lab Manager 正式受理。
+询价 → ERPNext Quotation → 授权销售人员记录客户接受凭据 → ERPNext Sales Order → 正式提交 → 订单页显式“生成检测委托”（幂等）→ 原生免登录 Web Form 补充样品与要求 → 客户确认 → 实验室审核 → Lab Manager 正式受理。
 
 授权人员可直接创建 Sales Order，无需报价。来源报价的订单须先记录客户接受结果。客户接受记录包含客户接受人／凭据说明、时间及登记人审计评论。此操作记录客户接受事实，客户技术确认仍由现有 Web Form 流程执行。订单草稿由客户新增唯一一个样品时，系统在客户保存时将该样品关联到全部检测行，再进行客户确认。多样品的适用关系由实验室明确分配后再取得客户确认。
 
@@ -29,9 +29,9 @@
 | Sales Order Item | `custom_reli_capability/configuration` | 选择能力及结构化技术快照 |
 | Sales Order Item | `custom_reli_split_group` | 留空同一草稿，明确填写组名时拆单 |
 | Sales Order Item | `custom_reli_request` | 对应委托，提交后由系统写入 |
-| Sales Order | `custom_reli_generation_status/error` | 自动生成状态、错误记录及差异提示 |
+| Sales Order | `custom_reli_generation_status/error` | 显式生成状态（未生成／已生成／需人工处理）与错误记录 |
 | Test Request | `sales_order/quotation` | 原生商业来源关联 |
-| Test Request | `order_scope_snapshot/order_difference` | 初始订单范围审计快照及差异提示 |
+| Test Request | `order_scope_snapshot/order_difference` | 历史字段，保留只读兼容，不再自动比对（reli-lims#89） |
 | Test Request Item | `source_sales_order_item/service_item` | 来源订单行与检测服务商品 |
 | Test Request Item | `source_quotation/source_quotation_item` | 来源报价及原生报价行 |
 | Test Request Item | `requested_quantity` | 服务数量，参与客户确认指纹 |
@@ -60,7 +60,7 @@ Sales Order 提交后的生成过程使用数据库 savepoint。全部拆分组�
 
 重试锁定原生订单，校验既有委托覆盖的全部订单行及初始范围。正常重试返回同一委托。委托来源行不可在多个委托重复。订单修订如已有原委托则要求人工处理，防止双重履约。
 
-取消有关联委托的订单会被明确阻止。已提交订单修改、Delivery Note／Sales Invoice 退货或取消，以及每日对账都会检查原始范围差异。订单页刷新也实时计算差异。检测委托原始范围、已确认技术及执行数据保持审计快照，差异须由授权人员处理商业变更和重新确认。
+取消有关联委托的订单会被明确阻止。已提交订单修改、Delivery Note／Sales Invoice 退货或取消只把生成状态置为“需人工处理”，不再自动比对范围快照，也不再运行每日对账；差异由授权人员判断并手工处理商业变更和重新确认。检测委托自身的技术与执行数据仍按业务流程审计。
 
 ## 客户打印
 
@@ -74,4 +74,4 @@ Sales Order 提交后的生成过程使用数据库 savepoint。全部拆分组�
 
 实验室能力中心和原生侧栏增加“实验设备”，打开 ERPNext Asset。Test Item Catalog 提供“可用实验设备”，支持中文名称、型号、序列号搜索和分页。Asset 子表中项目与能力可跳转，实际设备在 Test Program Item 中选择，试验记录沿用该行。
 
-重试与客户接受操作要求原生销售单据写权限。设备维护和查看遵循 Asset 权限。自动生成的内部权限放开仅限已提交且锁定的订单及其检测服务行。
+重试与客户接受操作要求原生销售单据写权限。设备维护和查看遵循 Asset 权限。显式生成与客户接受操作要求原生销售单据写权限；自动生成的内部权限放开仅限已提交且锁定的订单及其检测服务行。

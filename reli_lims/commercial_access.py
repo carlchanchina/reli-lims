@@ -165,17 +165,30 @@ def customer_query(doctype, txt, searchfield, start, page_len, filters):
 
 
 @frappe.whitelist()
+def _fulfillable_exists_sql(alias="q"):
+    """SQL predicate: the quotation still has a testing line with quantity left."""
+    return f"""exists (
+        select 1 from `tabQuotation Item` qi
+        where qi.parent = {alias}.name
+          and qi.custom_reli_business_type = '检测服务'
+          and ifnull(qi.custom_reli_capability, '') != ''
+          and ifnull(qi.custom_reli_configuration, '') not in ('', 'null', '{{}}')
+          and qi.qty > (select coalesce(sum(soi.qty), 0) from `tabSales Order Item` soi
+             join `tabSales Order` so on so.name = soi.parent
+             where soi.quotation_item = qi.name and so.docstatus < 2)
+    )"""
+
+
 def quotation_query(doctype, txt, searchfield, start, page_len, filters):
     """报价选择器：已提交、属于该客户/公司，且仍有可履约检测服务行。
 
     客户来源既可以是原生 ``quotation_to = "Customer"``，也可以是 Frappe CRM
-    创建的 ``quotation_to = "CRM Deal"``。后者按企业主档解析出客户后再匹配，
-    绝不因为 ``quotation_to`` 是 CRM 商机就放行。
+    创建的 ``quotation_to = "CRM Deal"``；后者只读 ``CRM Deal.erpnext_customer``
+    这一跳（reli-lims#88），绝不因为 ``quotation_to`` 是 CRM 商机就放行。
     """
     from reli_lims.quotation_origin import (
         CRM_DEAL,
         deal_names_for_customer,
-        fulfillable_exists_sql,
         quotation_customer_map,
     )
 
@@ -208,7 +221,7 @@ def quotation_query(doctype, txt, searchfield, start, page_len, filters):
     if (txt or "").strip():
         conditions.append("q.name like %(txt)s")
         params["txt"] = _like(txt)
-    conditions.append(fulfillable_exists_sql("q"))
+    conditions.append(_fulfillable_exists_sql("q"))
     rows = frappe.db.sql(
         f"""select q.name, q.transaction_date, q.quotation_to, q.party_name
         from `tabQuotation` q

@@ -94,7 +94,7 @@ class TestQuotationOrigin(IntegrationTestCase):
         ).insert().submit()
 
     def crm_quote(self, lines, *, customer=None):
-        """CRM 商机 → 企业主档 → 客户身份 → 报价，完整走官方三层模型。"""
+        """CRM 商机 → 报价；客户只读 CRM Deal.erpnext_customer 一跳（reli-lims#88）。"""
         token = uuid.uuid4().hex[:8]
         organization = frappe.get_doc(
             doctype="CRM Organization", organization_name=f"报价来源企业 {token}"
@@ -108,19 +108,8 @@ class TestQuotationOrigin(IntegrationTestCase):
         ).insert()
         organization.custom_cn_enterprise_profile = profile.name
         organization.save()
-        deal = frappe.get_doc(
-            doctype="CRM Deal", organization=organization.name, status="Qualification"
-        ).insert()
-        if customer:
-            frappe.get_doc(
-                doctype="China Enterprise Link",
-                enterprise_profile=profile.name,
-                reference_doctype="Customer",
-                reference_name=customer,
-                relationship_type="客户",
-                is_active=1,
-                is_primary=1,
-            ).insert()
+        deal = frappe.get_doc(dict(doctype="CRM Deal", organization=organization.name,
+            status="Qualification", erpnext_customer=customer or None)).insert()
         return self.quote(lines, party_type="CRM Deal", party=deal.name), deal, organization, profile
 
     def mixed_lines(self):
@@ -200,18 +189,18 @@ class TestQuotationOrigin(IntegrationTestCase):
         with self.assertRaises(frappe.ValidationError):
             capability_request.quotation_items(quote.name, customer=other.name)
 
-    def test_crm_deal_without_enterprise_link_is_rejected(self):
+    def test_crm_deal_without_customer_is_rejected(self):
         quote, _deal, _organization, _profile = self.crm_quote(self.mixed_lines())
 
         self.assertIsNone(quotation_customer(quote.name))
         with self.assertRaises(frappe.ValidationError) as caught:
             capability_request.quotation_items(quote.name)
-        self.assertIn("企业主档", str(caught.exception))
+        self.assertIn("关联工商主档", str(caught.exception))
         self.assertNotIn(quote.name, self.choices(self.customer.name))
 
     # ------------------------------------------------------------------- duplications
 
-    def test_import_keeps_price_snapshot_and_blocks_over_quantity(self):
+    def test_import_keeps_price_snapshot_without_capacity_lock(self):
         quote = self.quote(self.mixed_lines())
         payload = capability_request.quotation_items(quote.name)
         request = self.request_from(payload)
@@ -222,12 +211,12 @@ class TestQuotationOrigin(IntegrationTestCase):
         self.assertEqual(row.source_quotation, quote.name)
         self.assertEqual(row.source_quotation_item, quote.items[0].name)
 
-        self.assertEqual(fulfillable_lines(quote.name), [], "已转委托的行不得再次出现")
-        with self.assertRaises(frappe.ValidationError):
-            capability_request.quotation_items(quote.name)
-        with self.assertRaises(frappe.ValidationError) as caught:
-            self.request_from(payload)
-        self.assertIn("超过报价数量", str(caught.exception))
+        # reli-lims#89：容量锁取消，转委托不再占用报价余额；余额只减已下单量。
+        self.assertEqual(fulfillable_lines(quote.name), [quote.items[0].name])
+        second = capability_request.quotation_items(quote.name)
+        self.assertEqual(len(second["items"]), 1)
+        second_request = self.request_from(second)
+        self.assertEqual(len(frappe.get_doc("Test Request", second_request.name).items), 1)
 
     def test_ordered_line_is_hidden_from_the_lab_picker(self):
         from erpnext.selling.doctype.quotation.quotation import make_sales_order

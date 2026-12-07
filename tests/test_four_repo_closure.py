@@ -206,67 +206,29 @@ class EvidenceAndPermissions(unittest.TestCase):
 
 
 class FulfillmentCapacity(unittest.TestCase):
-    def prepare(self, frappe, *, quote=10, ordered=4, requested=3):
-        frappe.db.get_value.return_value = Row(parent="Q-1", qty=quote)
-        def sql(query, *args, **kwargs):
-            if "DISTINCT parent" in query:
-                return ["Q-1"]
-            if "tabSales Order Item" in query:
-                return [(ordered,)]
-            if "tabTest Request Item" in query:
-                return [(requested,)]
-            return []
-        frappe.db.sql.side_effect = sql
+    """reli-lims#89：报价行容量锁改为只读余额，不再拦截下单或委托。"""
 
-    def test_partial_order_and_request_share_remaining_capacity(self):
+    def test_capacity_lock_is_gone(self):
         with module("quotation_origin") as (api, frappe):
-            self.prepare(frappe)
-            doc = Row(name="SO-new", items=[Row(quotation_item="LINE-1", qty=3)])
-            api.validate_order_capacity(doc)
-            doc.items[0].qty = 4
-            with self.assertRaisesRegex(ValueError, "CAPACITY_CONFLICT"):
-                api.validate_order_capacity(doc)
-            queries = [call.args[0] for call in frappe.db.sql.call_args_list]
-            self.assertTrue(any("tabQuotation`" in query and "FOR UPDATE" in query for query in queries))
-            self.assertTrue(any("tabQuotation Item`" in query and "FOR UPDATE" in query for query in queries))
+            self.assertFalse(hasattr(api, "validate_order_capacity"))
+            self.assertFalse(hasattr(api, "validate_line_capacity"))
+            self.assertFalse(hasattr(api, "lock_quotation_lines"))
 
-    def test_direct_request_subtracts_partial_order(self):
+    def test_remaining_quantity_only_subtracts_orders(self):
         with module("quotation_origin") as (api, frappe):
-            self.prepare(frappe)
-            row = Row(source_quotation="Q-1", source_quotation_item="LINE-1", requested_quantity=4)
-            doc = Row(name="REQ-new", docstatus=0, items=[row])
-            with self.assertRaisesRegex(ValueError, "CAPACITY_CONFLICT"):
-                api.validate_line_capacity(row, doc)
-            row.requested_quantity = 3
-            api.validate_line_capacity(row, doc)
+            frappe.db.sql.return_value = [(4,)]
+            row = Row(name="LINE-1", qty=10)
+            self.assertEqual(api.remaining_quantity(row), 6)
+            # 已生成的委托数量不再占用报价余额（没有容量锁）。
+            self.assertEqual(api.remaining_quantity(row, exclude_request="REQ-1"), 6)
 
-    def test_duplicate_rows_cannot_each_claim_full_balance(self):
-        with module("quotation_origin") as (api, frappe):
-            self.prepare(frappe)
-            rows = [Row(source_quotation="Q-1", source_quotation_item="LINE-1", requested_quantity=2) for _ in range(2)]
-            doc = Row(name="REQ-new", docstatus=0, items=rows)
-            with self.assertRaisesRegex(ValueError, "CAPACITY_CONFLICT"):
-                api.validate_line_capacity(rows[0], doc)
-
-    def test_over_quantity_message_keeps_both_lab_text_and_machine_code(self):
-        """委托单填报人看到中文原因，门户仍能按机器码识别同一次冲突。"""
-        with module("quotation_origin") as (api, frappe):
-            self.prepare(frappe)
-            row = Row(source_quotation="Q-1", source_quotation_item="LINE-1", requested_quantity=4)
-            doc = Row(name="REQ-new", docstatus=0, items=[row])
-            with self.assertRaises(ValueError) as caught:
-                api.validate_line_capacity(row, doc)
-            self.assertIn("超过报价数量", str(caught.exception))
-            self.assertIn("CAPACITY_CONFLICT", str(caught.exception))
-
-    def test_order_capacity_keeps_bare_machine_code_for_the_portal(self):
-        """销售订单路径给门户按码回 409，文案不能被顺手中文化。"""
-        with module("quotation_origin") as (api, frappe):
-            self.prepare(frappe)
-            doc = Row(name="SO-new", items=[Row(quotation_item="LINE-1", qty=11)])
-            with self.assertRaises(ValueError) as caught:
-                api.validate_order_capacity(doc)
-            self.assertEqual(str(caught.exception), "CAPACITY_CONFLICT")
+    def test_order_submit_does_not_generate_requests(self):
+        source = (ROOT / "reli_lims/sales_order_testing.py").read_text(encoding="utf-8")
+        on_submit = source[source.index("def on_submit"):source.index("def prepare_lines")]
+        self.assertNotIn("process(", on_submit)
+        self.assertIn("未生成", on_submit)
+        hooks = (ROOT / "reli_lims/hooks.py").read_text(encoding="utf-8")
+        self.assertNotIn("reconcile_orders", hooks)
 
 
 if __name__ == "__main__":

@@ -107,7 +107,6 @@ def validate(doc, method=None):
             if not row.source_quotation or not row.source_quotation_item:
                 frappe.throw("请同时保留报价单和报价行来源。")
             from reli_lims.commercial_access import quotation_facts, quotation_line
-            from reli_lims.quotation_origin import validate_line_capacity
             from reli_lims.sales_order_testing import quotation_customer
             quote = quotation_facts(row.source_quotation)
             if not quote:
@@ -127,7 +126,6 @@ def validate(doc, method=None):
             # 价格快照只在服务端落库，不进入实验室视角的报价投影。
             row.quoted_rate = original.rate
             # 同一报价行不能被多张委托重复履约。
-            validate_line_capacity(row, doc)
             row.quotation_difference = int(
                 config != quoted or row.test_method != quoted["snapshot"]["test_method"]
                 or row.standard != quoted["snapshot"]["test_standard"]

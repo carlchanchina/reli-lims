@@ -72,8 +72,8 @@ frappe.ui.form.on("Sales Order", {
             else reli_lims.form_actions.menu(frm, label, action);
         });
         if (frm.doc.docstatus === 1 && frappe.model.can_write("Sales Order")) {
-            reli_lims.form_actions.menu(frm, __("重试生成检测委托"), async () => {
-                await frappe.call("reli_lims.sales_order_testing.retry", {name: frm.doc.name});
+            reli_lims.form_actions.menu(frm, __("生成检测委托"), async () => {
+                await frappe.call("reli_lims.sales_order_testing.generate_request", {name: frm.doc.name});
                 await frm.reload_doc();
             });
         }
@@ -85,7 +85,6 @@ frappe.ui.form.on("Sales Order", {
                 $("<button type='button' class='btn btn-default btn-sm mr-2 mb-2'>")
                     .text(`${row.title} · ${row.business_stage || (row.docstatus ? __("已受理") : __("草稿待补充"))}`)
                     .on("click", () => frappe.set_route("Form", "Test Request", row.name)).appendTo(host);
-                if (row.order_difference) $("<p class='text-warning'>").text(row.order_difference).appendTo(host);
             }
         });
     },

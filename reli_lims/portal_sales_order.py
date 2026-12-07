@@ -59,8 +59,7 @@ def bind_request_for_portal(name, expected_customer, expected_company, fields):
     """Bind native draft items to their exact accepted quotation rows and balance."""
     quote = _quotation(name, expected_customer, expected_company)
     from reli_lims.capability_request import to_request_item
-    from reli_lims.quotation_origin import lock_quotation_lines, remaining_quantity
-    lock_quotation_lines([row.name for row in quote.items])
+    from reli_lims.quotation_origin import remaining_quantity
     rows = []
     for index, row in enumerate(quote.items, 1):
         config = frappe.parse_json(row.get("custom_reli_configuration"))
