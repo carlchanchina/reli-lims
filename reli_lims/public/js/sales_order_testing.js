@@ -60,17 +60,22 @@ frappe.ui.form.on("Sales Order", {
                         await reli_lims.capabilities.mount(frm, "sales_order");
                     },
                 });
-            }, __("订单"));
+            });
         }
         if (frm.is_new()) return;
-        for (const name of new Set((frm.doc.items || []).map(row => row.prevdoc_docname).filter(Boolean))) {
-            frm.add_custom_button(__("来源报价") + " " + name, () => frappe.set_route("Form", "Quotation", name), __("订单"));
-        }
+        // 工具栏只留一个来源入口；多来源的其余单据进 ⋯ 菜单。
+        const sources = [...new Set((frm.doc.items || []).map(row => row.prevdoc_docname).filter(Boolean))];
+        sources.forEach((name, index) => {
+            const label = __("来源报价") + " " + name;
+            const action = () => frappe.set_route("Form", "Quotation", name);
+            if (index === 0) frm.add_custom_button(label, action);
+            else reli_lims.form_actions.menu(frm, label, action);
+        });
         if (frm.doc.docstatus === 1 && frappe.model.can_write("Sales Order")) {
-            frm.add_custom_button(__("重试生成检测委托"), async () => {
+            reli_lims.form_actions.menu(frm, __("重试生成检测委托"), async () => {
                 await frappe.call("reli_lims.sales_order_testing.retry", {name: frm.doc.name});
                 await frm.reload_doc();
-            }, __("订单"));
+            });
         }
         const host = frm.fields_dict.custom_reli_requests?.$wrapper;
         if (!host) return;
