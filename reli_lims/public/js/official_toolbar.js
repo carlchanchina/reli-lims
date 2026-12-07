@@ -28,11 +28,10 @@
             || frm.page.wrapper.querySelector('.page-head'));
 
     const strip = (frm) => {
-        if (!frm || typeof frm.remove_custom_button !== 'function') return;
-        REMOVE_LABELS.forEach((label) => frm.remove_custom_button(__(label)));
+        if (!frm) return;
         const $area = toolbar(frm);
         if (!$area) return;
-        // 兜底：按文案摘掉漏网的按钮/分组，避免不同 suite 版本分组名不一致
+        // 先用 DOM 兜底摘掉按钮/分组，避免不同 app 版本分组名不一致
         $area.querySelectorAll('.inner-group-button[data-label]').forEach((group) => {
             const label = decodeURIComponent(group.getAttribute('data-label') || '');
             if (REMOVE_GROUPS.includes(label)) group.remove();
@@ -41,6 +40,14 @@
             const text = (item.textContent || '').trim();
             if (REMOVE_LABELS.includes(text) || REMOVE_GROUPS.includes(text)) item.remove();
         });
+        // 再同步 frappe 内部的按钮登记表；单个失败不能影响整体清理
+        if (typeof frm.remove_custom_button === 'function') {
+            REMOVE_LABELS.forEach((label) => {
+                try {
+                    frm.remove_custom_button(__(label));
+                } catch (e) { /* 按钮已不存在 */ }
+            });
+        }
     };
 
     const watch = (frm) => {
