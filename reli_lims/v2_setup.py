@@ -10,8 +10,8 @@ from urllib.parse import urlparse
 
 import frappe
 
-# Workspace uses autoname="field:label", so the record name equals its label.
-COMMAND_CENTER = "RELI LIMS V2"
+from reli_lims.routes import COMMAND_CENTER, workspace_route
+
 WORKSPACE_JSON = os.path.join(
     os.path.dirname(__file__), "reli_lims", "workspace", "v2_command_center",
     "v2_command_center.json",
@@ -54,20 +54,22 @@ def install_v2_command_center():
     return name
 
 
-def shell_slug_for(workspace_name):
-    """URL segment of the app shell a workspace lives under.
+def shell_module_for(workspace_name):
+    """The module (app shell) a workspace is published under.
 
-    Desk routes are ``/desk/<shell>/<page>``. The shell is the Sidebar record
-    whose title matches the workspace module, so its slug is what the router
-    actually uses instead of the module's Python name.
+    Desk routes are ``/desk/<shell>/<page>``; the shell comes from the
+    Workspace record, so the call site does not have to know it.
     """
-    module = frappe.get_doc("Workspace", workspace_name).module
-    return frappe.utils.slug(module)
+    return frappe.get_doc("Workspace", workspace_name).module
 
 
 def user_route(workspace_name):
-    """The Desk route a user opens for this workspace dashboard."""
-    return f"/desk/{shell_slug_for(workspace_name)}/{frappe.utils.slug(workspace_name)}"
+    """The Desk route a user opens for this workspace dashboard.
+
+    Slugging is shared with ``hooks.app_home`` via :mod:`reli_lims.routes`, so
+    the app home and the in-page shortcuts can never disagree.
+    """
+    return workspace_route(workspace_name, shell_module_for(workspace_name))
 
 
 def is_editor_route(url):

@@ -45,7 +45,7 @@ class TestDistribution(unittest.TestCase):
         fulfillment = json.loads((ROOT / 'reli_lims/reli_lims/workspace/testing_fulfillment_center/testing_fulfillment_center.json').read_text())
         self.assertEqual(len(fulfillment['number_cards']), 6)
         self.assertEqual([row['label'] for row in fulfillment['shortcuts']],
-                         ['返回 RELI LIMS V2', '检测委托单', '样品', '试验方案', '试验记录', '检测报告'])
+                         ['检测委托单', '样品', '试验方案', '试验记录', '检测报告'])
         sidebar = json.loads((ROOT / 'reli_lims/reli_lims/sidebar/reli_lims/reli_lims.json').read_text())
         centers = [row for row in sidebar['items'] if row.get('link_type') == 'Workspace']
         self.assertEqual([row['label'] for row in centers],

@@ -1,4 +1,4 @@
-"""工作台/侧栏/列表可读性契约（reli-lims#75）。
+"""工作台/侧栏/列表可读性契约（reli-lims#75、#87）。
 
 覆盖四件事：
 1. 商务中心卡片必须同时有 客户 / 地址 / 报价单 / 销售订单，且新增的「报价单」
@@ -6,9 +6,13 @@
 2. 能力页快捷方式文案与页面标题一致（「能力查询」）。
 3. 客户确认状态进 Test Request 列表列，不再出现「筛了状态却看不到状态」。
 4. 隐藏的历史工作区不再与 RELI LIMS V2 争 sequence 1。
+
+另外覆盖 #87：三个中心页不再自建标题与「返回 RELI LIMS V2」、首页不再把
+条目抄第二遍（条目由侧栏承担）、hooks.app_home 由 Workspace 定义派生。
 """
 
 import json
+import re
 import sys
 import types
 import unittest
@@ -16,6 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
+from reli_lims import routes  # noqa: E402  (repo root must be on sys.path first)
 
 _fake_frappe = None
 _previous_frappe = None
@@ -188,6 +194,106 @@ class HiddenLegacyWorkspaceTests(unittest.TestCase):
         rewritten = [name for name, _ in _fake_frappe._state["set_values"]]
         self.assertEqual(rewritten, ["Testing Center"],
                          "四个中心本来已经收敛，不该被重复写库")
+
+
+class CenterPageHeaderTests(unittest.TestCase):
+    """中心页只留 Workspace 自己的页头（reli-lims#87）。"""
+
+    CENTERS = ("commercial_intake_center", "laboratory_capability_center",
+               "testing_fulfillment_center")
+
+    def test_definitions_have_no_second_title_and_no_return_shortcut(self):
+        for folder in self.CENTERS:
+            definition = _workspace(folder)
+            with self.subTest(center=folder):
+                labels = [row["label"] for row in definition["shortcuts"]]
+                self.assertNotIn("返回 RELI LIMS V2", labels)
+                for block in json.loads(definition["content"]):
+                    data = block.get("data") or {}
+                    text = data.get("text") or ""
+                    self.assertNotIn(definition["title"], text,
+                                     f"{folder} 仍有自建标题区块 {block['id']}")
+                    self.assertNotEqual(data.get("shortcut_name"), "返回 RELI LIMS V2")
+
+    def test_clean_center_page_drops_the_two_duplicates_and_nothing_else(self):
+        definition = _workspace("commercial_intake_center")
+        shortcuts = list(definition["shortcuts"]) + [
+            {"type": "URL", "label": "返回 RELI LIMS V2", "url": "/desk/reli-lims/reli-lims-v2"},
+            {"type": "DocType", "label": "管理员自建", "link_to": "Lead"},
+        ]
+        blocks = json.loads(definition["content"]) + [
+            {"id": "gone", "type": "shortcut", "data": {"shortcut_name": "返回 RELI LIMS V2"}},
+            {"id": "title", "type": "header",
+             "data": {"text": f'<span class="h4">{definition["title"]}</span>'}},
+            {"id": "admin", "type": "shortcut", "data": {"shortcut_name": "管理员自建"}},
+        ]
+
+        kept_shortcuts, kept_blocks = navigation.clean_center_page(shortcuts, blocks, definition)
+
+        self.assertEqual([row["label"] for row in kept_shortcuts],
+                         [row["label"] for row in definition["shortcuts"]] + ["管理员自建"])
+        self.assertEqual([block["id"] for block in kept_blocks if block["id"] in ("gone", "title", "admin")],
+                         ["admin"], "只删两处重复，管理员新增的行保留")
+        self.assertEqual(navigation.clean_center_page(kept_shortcuts, kept_blocks, definition),
+                         (kept_shortcuts, kept_blocks), "必须幂等")
+
+
+class HomeEntryPointTests(unittest.TestCase):
+    """首页只做中心入口，条目交给侧栏（reli-lims#87）。"""
+
+    def _surfaces(self):
+        yield "home.html", (ROOT / "reli_lims/templates/workbench/home.html").read_text()
+        yield "custom html block", json.loads(
+            (ROOT / "reli_lims/fixtures/custom_html_block.json").read_text())[0]["html"]
+
+    def test_no_quick_entry_block_is_rendered_twice(self):
+        for name, html in self._surfaces():
+            with self.subTest(surface=name):
+                self.assertNotIn("常用入口", html)
+                self.assertNotIn("quick-section", html)
+                self.assertNotIn("<nav", html)
+
+    def test_cards_only_link_to_their_own_center_page(self):
+        for name, html in self._surfaces():
+            with self.subTest(surface=name):
+                hrefs = re.findall(r'href="([^"]+)"', html)
+                self.assertEqual(len(hrefs), len(set(hrefs)), "首页出现重复链接")
+                for href in hrefs:
+                    self.assertRegex(href, r"^/desk/reli-lims/[a-z-]+-center$"
+                                     r"|^/desk/wekona-documents/wekona-documents$", href)
+
+    def test_sidebar_still_owns_the_entries_so_nothing_is_lost(self):
+        sidebar = json.loads(
+            (ROOT / "reli_lims/reli_lims/sidebar/reli_lims/reli_lims.json").read_text())
+        labels = [item["label"] for item in sidebar["items"] if item["type"] == "Link"]
+        for expected in ("客户", "报价单", "销售订单", "检测委托单", "样品",
+                         "试验方案", "试验记录", "检测报告", "检测项目", "服务商品"):
+            self.assertIn(expected, labels)
+
+
+class AppHomeRouteTests(unittest.TestCase):
+    """app_home 由 Workspace 定义派生，不再是手写的第二份真相（reli-lims#87）。"""
+
+    def test_hooks_app_home_is_derived_from_the_workspace_name(self):
+        import runpy
+
+        hooks = runpy.run_path(str(ROOT / "reli_lims/hooks.py"))
+        definition = _workspace("v2_command_center")
+
+        self.assertEqual(definition["name"], routes.COMMAND_CENTER)
+        self.assertEqual(definition["module"], routes.WORKSPACE_MODULE)
+        expected = routes.workspace_route(definition["name"], definition["module"])
+        self.assertEqual(hooks["app_home"], expected)
+        self.assertEqual(expected, "/desk/reli-lims/reli-lims-v2")
+        self.assertFalse(expected.startswith("/desk/workspace/"),
+                         "app_home 不能指向 Workspace 编辑器")
+        self.assertEqual(hooks["add_to_apps_screen"][0]["route"], hooks["app_home"])
+
+    def test_slug_matches_the_routes_used_by_in_page_links(self):
+        self.assertEqual(routes.slug("RELI LIMS V2"), "reli-lims-v2")
+        self.assertEqual(routes.slug("Testing Fulfillment Center"), "testing-fulfillment-center")
+        home = (ROOT / "reli_lims/templates/workbench/home.html").read_text()
+        self.assertIn(routes.workspace_route("Commercial Intake Center"), home)
 
 
 if __name__ == "__main__":

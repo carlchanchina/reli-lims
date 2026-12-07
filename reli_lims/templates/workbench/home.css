@@ -1,5 +1,4 @@
 .reli-home { --reli-accent: var(--primary-color, var(--indigo-500)); color: var(--text-color); padding: var(--padding-sm, 8px) 0 var(--padding-lg, 24px); font-family: inherit; }
-.reli-home h1 { font-size: var(--font-size-20, 20px); font-weight: 600; margin: 0 0 var(--padding-sm, 8px); }
 .reli-home h2 { font-size: var(--font-size-16, 16px); font-weight: 600; margin: var(--padding-md, 16px) 0 var(--padding-sm, 8px); }
 .reli-home p { color: var(--text-muted); line-height: 1.5; margin: 0; }
 .reli-home .eyebrow { color: var(--text-muted); letter-spacing: 1px; font-size: 11px; margin-bottom: var(--padding-sm, 8px); }
@@ -14,12 +13,5 @@
 .reli-home a:hover { color: var(--reli-accent); }
 .reli-home a:focus-visible { outline: 2px solid var(--reli-accent); outline-offset: 2px; }
 .reli-home .description { font-size: 13px; }
-.reli-home .center-card nav { border-top: 1px solid var(--border-color); margin-top: var(--padding-md, 16px); }
-.reli-home .center-card nav a { display: flex; align-items: center; justify-content: space-between; gap: var(--padding-sm, 8px); padding: var(--padding-sm, 8px) 0; border-bottom: 1px solid var(--border-color); font-size: 13px; }
-.reli-home .center-card nav a:last-child { border-bottom: 0; }
-.reli-home .quick-section { border-top: 1px solid var(--border-color); padding-top: var(--padding-md, 16px); }
-.reli-home .quick-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: var(--padding-md, 16px); margin-top: var(--padding-md, 16px); }
-.reli-home .quick-grid a { display: flex; justify-content: space-between; gap: var(--padding-sm, 8px); padding: var(--padding-md, 16px); border: 1px solid var(--border-color); border-radius: var(--border-radius-md, 8px); background: var(--card-bg); }
-.reli-home .quick-grid span { color: var(--text-muted); }
 @media(max-width: 1440px) { .reli-home .center-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
-@media(max-width: 900px) { .reli-home .center-grid { grid-template-columns: 1fr; } .reli-home .quick-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width: 900px) { .reli-home .center-grid { grid-template-columns: 1fr; } }
