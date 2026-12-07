@@ -54,6 +54,8 @@ doc_events['File']['validate'] = 'reli_lims.request_confirmation.validate_file_v
 after_migrate.append("reli_lims.capability_quotation.after_migrate")
 after_migrate.append("reli_lims.capability_catalog.after_migrate")
 after_migrate.append("reli_lims.patches.p161_legacy_dictionary_cleanup.after_migrate")
+# Custom DocPerm 覆盖体检（#74）：migrate 时清点并回填本应用 DocType 丢失的原生角色。
+after_migrate.append("reli_lims.patches.p19_custom_docperm_audit.execute")
 after_migrate.append("reli_lims.workbench_navigation.after_migrate")
 after_migrate.append("reli_lims.ui_terms.after_migrate")
 doctype_js["Quotation"] = ["public/js/official_toolbar.js", "public/js/capability_quotation.js"]

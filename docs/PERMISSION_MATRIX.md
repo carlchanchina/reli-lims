@@ -79,3 +79,18 @@ User Permission 时不限制。默认公司/唯一公司分支保持原行为，
   与 `demo-lab-engineer@example.com` 的角色集合里没有 `Sales User`。
 - 任何新增 DocPerm 都必须先确认不会整体覆盖原生权限；确需覆盖时，先复制现有
   `DocPerm` 全部行再追加，并在 PR 说明中列出被覆盖的角色。
+
+## 6. 覆盖体检（`reli_lims.custom_docperm_audit`）
+
+每次 `bench migrate` 由 `reli_lims.patches.p19_custom_docperm_audit.execute` 跑一次
+只读体检，并在本应用拥有的 DocType 上自动回填丢失的原生角色：
+
+- `audit_custom_docperms()`：遍历所有存在 Custom DocPerm 的 DocType，返回
+  `missing_roles`（原生有、Custom 没有的 `(role, permlevel)`）与 `fixable`（是否本 app）。
+- `run_audit(backfill=True)`：体检 + 只回填 `reli_lims` 自己的 DocType；
+  suite / wekona_documents 等外部 app 只报告，不越界修复。任何异常只记日志，不阻断 migrate。
+- DEV 手动：`bench --site carl execute reli_lims.custom_docperm_audit.run_custom_docperm_audit`。
+
+已知 DEV 基线（只报告、不由本仓回填）：Drive 7 个 DocType 与 Writer 2 个只余
+`NTBLN Suite User`（丢 `Suite User`、`System Manager`）；`Generated Document` 只余
+`CNAS Parse Bridge`（丢 `System Manager`）。
