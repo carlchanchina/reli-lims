@@ -193,7 +193,8 @@
       "fieldname": "system_details",
       "fieldtype": "Section Break",
       "label": "系统信息",
-      "collapsible": 1
+      "collapsible": 1,
+      "collapsed": 1
     },
     {
       "fieldname": "company",
