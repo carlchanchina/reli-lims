@@ -21,7 +21,7 @@
 
     const REMOVE_LABELS = ['生成 PDF'];
     const REMOVE_GROUPS = ['文档工作台', 'Document Studio', '高级文档生成'];
-    const tries = [0, 300, 1000, 2500, 5000];
+    const tries = [0, 300, 1000, 2500, 5000, 8000, 12000];
 
     const toolbar = (frm) => frm.page && frm.page.wrapper
         && (frm.page.wrapper.querySelector('.page-head .custom-actions')
@@ -48,7 +48,12 @@
         if (!$area || typeof MutationObserver !== 'function') return;
         const observer = new MutationObserver(() => strip(frm));
         observer.observe($area, { childList: true, subtree: true });
-        setTimeout(() => observer.disconnect(), 6000);
+        // suite 的分组按钮可能随异步 chunk 更晚挂上，持续盯 15 秒再收手。
+        const timer = setInterval(() => strip(frm), 500);
+        setTimeout(() => {
+            observer.disconnect();
+            clearInterval(timer);
+        }, 15000);
     };
 
     for (const doctype of ['Quotation', 'Sales Order', 'Test Request', 'Test Report']) {
