@@ -70,6 +70,7 @@ override_whitelisted_methods = {
     # suite 的「最近生成文档」区块在无 Generated Document 读权限时抛 PermissionError，
     # 表单上会弹红色「权限错误」。改用本仓只读入口：读不到就返回空，不改 suite 源码。
     "suite.document_studio.api.latest_output": "reli_lims.latest_output.latest",
+    "wekona_documents.studio.api.latest_output": "reli_lims.latest_output.latest",
 }
 doc_events["Test Request"]["on_trash"] = "reli_lims.customer_share.prevent_linked_trash"
 

@@ -102,8 +102,9 @@ class OfficialToolbarTest(unittest.TestCase):
         import runpy
         hooks = runpy.run_path(str(ROOT / "reli_lims" / "hooks.py"))
         overrides = hooks["override_whitelisted_methods"]
-        self.assertEqual(overrides.get("suite.document_studio.api.latest_output"),
-                         "reli_lims.latest_output.latest")
+        for method in ("suite.document_studio.api.latest_output",
+                       "wekona_documents.studio.api.latest_output"):
+            self.assertEqual(overrides.get(method), "reli_lims.latest_output.latest")
 
     def test_secondary_actions_are_never_grouped_in_the_toolbar(self):
         """分组下拉也算工具栏装饰，这里要求次要动作只在 menu helper 里出现。"""
