@@ -184,5 +184,84 @@ class TestWiring(unittest.TestCase):
             )
 
 
+
+class PatchRenameSignatureTest(unittest.TestCase):
+    """p17 必须只调用 `frappe.rename_doc` 包装器公开的参数（Issue #79）。
+
+    204 上 Frappe 16.63.1 的包装器签名是
+    `(doctype, old, new, force=False, merge=False, *, ignore_if_exists=False,
+      show_alert=True, rebuild_search=True)`；p17 曾多传 `ignore_permissions`，
+    在 migrate 里直接 TypeError，导致整站无法部署。下面用同签名的假函数跑一遍
+    execute()，多传任何参数都会自然失败。
+    """
+
+    def _run_patch(self):
+        import runpy
+        import sys
+        import types
+
+        calls = []
+
+        def rename_doc(doctype, old, new, force=False, merge=False, *,
+                       ignore_if_exists=False, show_alert=True,
+                       rebuild_search=True):
+            calls.append({"doctype": doctype, "old": old, "new": new,
+                          "force": force, "show_alert": show_alert,
+                          "rebuild_search": rebuild_search})
+            return new
+
+        fake = types.ModuleType("frappe")
+        fake.__version__ = "16.63.1"
+        fake._ = lambda text: text
+        fake.throw = lambda message: (_ for _ in ()).throw(RuntimeError(message))
+        fake.rename_doc = rename_doc
+        fake.set_user = lambda user: None
+        fake.clear_cache = lambda: None
+        fake.enqueue = lambda *args, **kwargs: None
+        fake.logger = lambda name: types.SimpleNamespace(warning=lambda *a, **k: None)
+        fake.session = types.SimpleNamespace(user="Administrator")
+        fake.db = types.SimpleNamespace(
+                                        exists=lambda doctype, name: name in {
+                                            OLD_NAME, "Test Project Object", "Test Project Standard"},
+                                        table_exists=lambda name: False,
+                                        has_column=lambda *args: False,
+                                        sql=lambda *args, **kwargs: None)
+
+        previous = sys.modules.get("frappe")
+        sys.modules["frappe"] = fake
+        try:
+            namespace = runpy.run_path(str(ROOT / "reli_lims/patches/p17_test_item_catalog_rename.py"))
+            plan = [(OLD_NAME, NEW_NAME),
+                    ("Test Project Object", "Test Item Catalog Object"),
+                    ("Test Project Standard", "Test Item Catalog Standard")]
+            namespace["pending_renames"] = lambda exists: list(plan)
+            namespace["_rebuild_global_search"] = lambda name: None
+            namespace["_sweep_metadata"] = lambda old, new: None
+            namespace["execute"]()
+        finally:
+            if previous is not None:
+                sys.modules["frappe"] = previous
+            else:
+                sys.modules.pop("frappe", None)
+        return calls
+
+    def test_patch_uses_only_the_wrapper_signature(self):
+        calls = self._run_patch()
+
+        self.assertEqual([call["new"] for call in calls],
+                         [NEW_NAME, "Test Item Catalog Object", "Test Item Catalog Standard"])
+        for call in calls:
+            self.assertEqual(set(call), {"doctype", "old", "new", "force",
+                                         "show_alert", "rebuild_search"})
+            self.assertTrue(call["force"], "DocType.allow_rename=0，必须靠 force 改名")
+            self.assertFalse(call["show_alert"])
+            self.assertFalse(call["rebuild_search"])
+
+    def test_patch_source_does_not_pass_unsupported_arguments(self):
+        source = (ROOT / "reli_lims/patches/p17_test_item_catalog_rename.py").read_text(encoding="utf-8")
+
+        self.assertNotIn("ignore_permissions", source)
+
+
 if __name__ == "__main__":
     unittest.main()
