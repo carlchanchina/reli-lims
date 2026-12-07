@@ -6,3 +6,5 @@ reli_lims.patches.p16_test_project_dictionary
 reli_lims.patches.p161_legacy_dictionary_cleanup
 reli_lims.patches.p1b_legacy_documents_permissions
 reli_lims.patches.p18_lab_manager_quotation_permissions
+
+reli_lims.patches.p21_generation_status_values

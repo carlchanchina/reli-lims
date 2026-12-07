@@ -70,10 +70,7 @@
       "type": "DocType",
       "link_to": "Test Request",
       "color": "Grey",
-      "stats_filter": {
-        "customer_confirmation_state": "Awaiting Customer Confirmation",
-        "docstatus": 0
-      }
+      "stats_filter": "{\"customer_confirmation_state\": \"Awaiting Customer Confirmation\", \"docstatus\": 0}"
     },
     {
       "label": "销售订单",
