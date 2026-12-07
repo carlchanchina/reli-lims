@@ -43,6 +43,75 @@ class TestConvergence(unittest.TestCase):
 
 
 ROOT = Path(__file__).resolve().parents[1]
+REQUEST_SCHEMA = (ROOT / 'reli_lims/reli_lims/doctype/test_request/test_request.json')
+# Issue #54 验收标准：首屏五块 = 客户 + 来源报价/订单 + 样品 + 检测项目 + 特殊要求。
+FIRST_SCREEN_SECTIONS = ('basic', 'commercial_source', 'sample_info', 'test_info', 'requirements')
+# 与委托事实无关的派生/同步字段：必须只读且不占首屏布局。
+DERIVED_SYSTEM_FIELDS = ('project', 'confirmed_by', 'confirmed_on', 'business_stage',
+                         'sample_summary', 'test_summary', 'overdue_status', 'order_difference')
+LAYOUT_TYPES = {'Section Break', 'Column Break', 'Tab Break', 'HTML'}
+
+
+class TestRequestFormLayout(unittest.TestCase):
+    """委托单表单收敛：系统信息默认折叠，派生字段不进首屏，字段与列一个不删。"""
+
+    def setUp(self):
+        self.schema = json.loads(REQUEST_SCHEMA.read_text(encoding='utf-8'))
+        self.fields = {f['fieldname']: f for f in self.schema['fields']}
+        self.order = self.schema['field_order']
+
+    def test_system_section_is_collapsed_by_default(self):
+        system = self.fields['system_details']
+        self.assertEqual(system['fieldtype'], 'Section Break')
+        self.assertEqual(system.get('collapsible'), 1)
+        self.assertEqual(system.get('collapsed'), 1, '系统信息分区必须默认折叠')
+
+    def test_first_screen_keeps_only_five_business_sections(self):
+        system_at = self.order.index('system_details')
+        for name in FIRST_SCREEN_SECTIONS:
+            with self.subTest(section=name):
+                section = self.fields[name]
+                self.assertEqual(section['fieldtype'], 'Section Break')
+                self.assertLess(self.order.index(name), system_at)
+
+    def test_visible_field_count_on_first_screen_is_bounded(self):
+        system_at = self.order.index('system_details')
+        visible = [name for name in self.order[:system_at]
+                   if self.fields[name]['fieldtype'] not in LAYOUT_TYPES
+                   and not self.fields[name].get('hidden')]
+        self.assertLessEqual(len(visible), 25, f'首屏字段数 {len(visible)} 超过 25')
+        self.assertEqual(set(visible), {'title', 'request_date', 'delivery_date', 'customer',
+                                        'contact_person', 'contact_phone', 'contact_email', 'notes',
+                                        'quotation', 'sales_order', 'samples', 'items',
+                                        'result_judgment', 'judgment_basis', 'subcontract_consent',
+                                        'sample_return', 'sample_handling_notes', 'report_requirements'})
+
+    def test_derived_fields_are_read_only_and_outside_first_screen(self):
+        system_at = self.order.index('system_details')
+        for name in DERIVED_SYSTEM_FIELDS:
+            with self.subTest(field=name):
+                self.assertEqual(self.fields[name].get('read_only'), 1)
+                self.assertGreater(self.order.index(name), system_at)
+
+    def test_no_field_or_column_is_removed(self):
+        # 瘦身只用 show/hide 与布局调整，历史数据与集成契约全保留。
+        self.assertEqual(len(self.schema['fields']), 58)
+        self.assertEqual(len(self.order), 58)
+        self.assertEqual(set(self.order), set(self.fields))
+        self.assertEqual(len(self.schema['links']), 5)
+
+    def test_integration_fields_still_visible_and_indexed(self):
+        # NTBLN / Sales Order 生成委托依赖的来源字段与回指链接不受影响。
+        for name in ('quotation', 'sales_order', 'customer'):
+            with self.subTest(field=name):
+                field = self.fields[name]
+                self.assertFalse(field.get('hidden'))
+                self.assertTrue(field.get('in_list_view'))
+                self.assertEqual(field['fieldtype'], 'Link')
+        for name in ('quotation', 'sales_order'):
+            self.assertEqual(self.fields[name].get('search_index'), 1)
+
+
 COMMERCIAL_WORKSPACE = (ROOT / 'reli_lims/reli_lims/workspace'
                         / 'commercial_intake_center/commercial_intake_center.json')
 
