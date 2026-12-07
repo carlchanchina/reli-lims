@@ -13,6 +13,11 @@ fixtures = [
 ]
 
 app_logo_url = "/assets/reli_lims/images/reli-lims.svg"
+
+# Real user route of the "RELI LIMS V2" Workspace: /desk/<module>/<workspace>,
+# both slugged. The value is pinned to reli_lims.routes.command_center_route()
+# by tests/test_workspace_navigation.py so it cannot drift from the Workspace
+# definition; hooks.py stays import-free because offline tests run it via runpy.
 app_home = "/desk/reli-lims/reli-lims-v2"
 
 # FCRM routes are shared by the Workspace definition and the Quotation form.

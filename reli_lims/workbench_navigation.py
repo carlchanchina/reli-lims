@@ -1,5 +1,6 @@
 """Native Workspace home, three business centers and compatible field presentation."""
 import json
+import re
 from pathlib import Path
 import frappe
 
@@ -23,8 +24,14 @@ CENTER_WORKSPACES = (
 )
 
 COMMERCIAL_WORKSPACE = "Commercial Intake Center"
-COMMERCIAL_WORKSPACE_JSON = (Path(__file__).parent / "reli_lims" / "workspace"
-                             / "commercial_intake_center" / "commercial_intake_center.json")
+WORKSPACE_ROOT = Path(__file__).parent / "reli_lims" / "workspace"
+COMMERCIAL_WORKSPACE_JSON = (WORKSPACE_ROOT / "commercial_intake_center"
+                             / "commercial_intake_center.json")
+CENTER_WORKSPACE_FOLDERS = ("commercial_intake_center", "laboratory_capability_center",
+                            "testing_fulfillment_center")
+# 三个中心页不再自带「返回 RELI LIMS V2」：侧栏首页入口已经覆盖这件事，
+# 页面里再来一条就是第二套页头（reli-lims#87）。
+RETIRED_SHORTCUT_LABELS = frozenset({"返回 RELI LIMS V2"})
 SHORTCUT_SIGNATURE_FIELDS = ("label", "type", "link_type", "link_to", "url", "doc_view", "color")
 
 
@@ -33,6 +40,32 @@ def _signature(rows):
         {field: row.get(field) or "" for field in SHORTCUT_SIGNATURE_FIELDS}
         for row in rows
     ]
+
+
+def plain_text(html):
+    """Block text without markup, used to recognise the page's own title."""
+    return re.sub(r"<[^>]+>", "", html or "").strip()
+
+
+def clean_center_page(shortcuts, blocks, definition, retired=RETIRED_SHORTCUT_LABELS):
+    """Drop the page's own title block and the retired home shortcut.
+
+    Pure function so the offline tests can prove idempotency without a site.
+    Admin-added shortcuts and blocks are left untouched: only the two known
+    duplicates are removed.
+    """
+    titles = {(definition.get("title") or "").strip(),
+              (definition.get("label") or "").strip()} - {""}
+    kept_shortcuts = [row for row in shortcuts if row.get("label") not in retired]
+    kept_blocks = []
+    for block in blocks:
+        data = block.get("data") or {}
+        if block.get("type") == "shortcut" and data.get("shortcut_name") in retired:
+            continue
+        if block.get("type") == "header" and plain_text(data.get("text")) in titles:
+            continue
+        kept_blocks.append(block)
+    return kept_shortcuts, kept_blocks
 
 
 def merge_canonical_links(current, canonical):
@@ -147,6 +180,30 @@ def enforce_workspaces():
                                 update_modified=False)
 
 
+def enforce_center_pages():
+    """让三个中心页只剩 Workspace 自己的页头。
+
+    定义文件里已经删掉「二次标题」区块与「返回 RELI LIMS V2」快捷方式，但
+    Workspace 不是 standard doctype，站点上的 content/shortcuts 不会随定义刷新。
+    这里按定义把这两类多余项从已有站点清掉，不碰管理员自行添加的其他行。
+    """
+    for folder in CENTER_WORKSPACE_FOLDERS:
+        definition = json.loads((WORKSPACE_ROOT / folder / f"{folder}.json")
+                                .read_text(encoding="utf-8"))
+        name = definition["name"]
+        if not frappe.db.exists("Workspace", name):
+            continue
+        doc = frappe.get_doc("Workspace", name)
+        shortcuts = [row.as_dict() for row in doc.get("shortcuts") or []]
+        blocks = json.loads(doc.content or "[]")
+        new_shortcuts, new_blocks = clean_center_page(shortcuts, blocks, definition)
+        if _signature(shortcuts) == _signature(new_shortcuts) and blocks == new_blocks:
+            continue
+        doc.set("shortcuts", new_shortcuts)
+        doc.content = json.dumps(new_blocks, ensure_ascii=False, separators=(",", ":"))
+        doc.save(ignore_permissions=True)
+
+
 def after_migrate():
     directory = Path(__file__).parent / "templates" / "workbench"
     values = {"html": (directory / "home.html").read_text(),
@@ -171,5 +228,6 @@ def after_migrate():
     # Workspace.save() 会用 name 回写 label，因此中文标签必须在保存之后收敛。
     install_v2_command_center()
     enforce_crm_navigation()
+    enforce_center_pages()
     enforce_workspaces()
     frappe.clear_cache()

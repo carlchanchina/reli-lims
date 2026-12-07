@@ -121,7 +121,9 @@ class TestV2CommandCenter(IntegrationTestCase):
                 self.assertIn(f'<a href="{expected}">', html, f"{label} card missing {expected}")
                 self.assertIn(label, html)
         self.assertIn("4 · 文档中心", html)
-        self.assertIn("常用入口", html)
+        # 首页只保留「中心入口」，不再把侧栏已有的条目抄一遍（reli-lims#87）
+        self.assertNotIn("常用入口", html)
+        self.assertNotIn("<nav", html)
 
     def test_sidebar_groups_under_four_centers(self):
         items = self._sidebar_definition()["items"]
@@ -163,9 +165,14 @@ class TestV2CommandCenter(IntegrationTestCase):
             with self.subTest(center=center):
                 definition = json.loads((workspace_root / center / f"{center}.json").read_text(encoding="utf-8"))
                 shortcuts = {row["label"]: row for row in definition["shortcuts"]}
-                self.assertEqual(shortcuts["返回 RELI LIMS V2"]["url"], app_home)
+                # 页头只有 Workspace 自己那一套：不再有「返回 RELI LIMS V2」二次入口
+                self.assertNotIn("返回 RELI LIMS V2", shortcuts)
                 self.assertEqual(app_home, user_route(COMMAND_CENTER))
                 self.assertFalse(is_editor_route(app_home), "app_home must not be the editor route")
+                self.assertFalse([block for block in json.loads(definition["content"])
+                                  if block["type"] == "header"
+                                  and definition["title"] in block["data"]["text"]],
+                                 "中心页不再自建标题区块")
                 for block in json.loads(definition["content"]):
                     if block["type"] == "shortcut":
                         self.assertIn(block["data"]["shortcut_name"], shortcuts)

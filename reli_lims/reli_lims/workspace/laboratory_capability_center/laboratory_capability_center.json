@@ -81,11 +81,6 @@
   ],
   "shortcuts": [
     {
-      "label": "返回 RELI LIMS V2",
-      "type": "URL",
-      "url": "/desk/reli-lims/reli-lims-v2"
-    },
-    {
       "label": "待确认能力",
       "type": "DocType",
       "link_to": "Laboratory Capability",
@@ -118,5 +113,5 @@
   "number_cards": [],
   "quick_lists": [],
   "custom_blocks": [],
-  "content": "[{\"id\":\"cap-title\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\">实验室能力中心</span>\",\"col\":12}},{\"id\":\"reli-v2-home\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"返回 RELI LIMS V2\",\"col\":12}},{\"id\":\"cap-intro\",\"type\":\"paragraph\",\"data\":{\"text\":\"按项目、对象、依据与实验室查询能力，保留来源和限制范围。\",\"col\":12}},{\"id\":\"cap-s0\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"待确认能力\",\"col\":4}},{\"id\":\"reli-capability-review\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"能力查询\",\"col\":4}},{\"id\":\"cap-s1\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"新增检测项目\",\"col\":4}},{\"id\":\"cap-s2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"添加实验室能力\",\"col\":4}},{\"id\":\"cap-links\",\"type\":\"card\",\"data\":{\"card_name\":\"能力与字典\",\"col\":12}}]"
+  "content": "[{\"id\":\"cap-intro\",\"type\":\"paragraph\",\"data\":{\"text\":\"按项目、对象、依据与实验室查询能力，保留来源和限制范围。\",\"col\":12}},{\"id\":\"cap-s0\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"待确认能力\",\"col\":4}},{\"id\":\"reli-capability-review\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"能力查询\",\"col\":4}},{\"id\":\"cap-s1\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"新增检测项目\",\"col\":4}},{\"id\":\"cap-s2\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"添加实验室能力\",\"col\":4}},{\"id\":\"cap-links\",\"type\":\"card\",\"data\":{\"card_name\":\"能力与字典\",\"col\":12}}]"
 }

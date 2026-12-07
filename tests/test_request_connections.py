@@ -5,6 +5,7 @@
 """
 import importlib
 import json
+import re
 import sys
 import types
 import unittest
@@ -136,19 +137,32 @@ class SchemaTest(unittest.TestCase):
                           'docstatus': 0})
 
     def test_every_other_entry_point_means_confirmed_requests(self):
-        """首页卡片、侧边栏这些能带 query 的入口必须显式过滤 docstatus=1。"""
+        """凡是通向委托单列表的入口，都必须显式过滤 docstatus=1。
+
+        #87 之后首页只留「中心入口」，条目统一由侧栏承担；这里改成对每个
+        表面做通配检查：出现的 test-request 链接只能带 docstatus=1，避免
+        将来有人把未过滤的入口加回首页或侧栏。
+        """
         home = (ROOT / 'reli_lims/templates/workbench/home.html').read_text(encoding='utf-8')
         block = json.loads((ROOT / 'reli_lims/fixtures/custom_html_block.json')
                            .read_text(encoding='utf-8'))[0]['html']
-        sidebar = json.loads((ROOT / 'reli_lims/reli_lims/sidebar/reli_lims/reli_lims.json')
-                             .read_text(encoding='utf-8'))
-        for name, source in (('home.html', home), ('custom html block', block)):
+        sidebar_path = ROOT / 'reli_lims/reli_lims/sidebar/reli_lims/reli_lims.json'
+        sidebar = json.loads(sidebar_path.read_text(encoding='utf-8'))
+        for name, source in (('home.html', home), ('custom html block', block),
+                             ('sidebar', sidebar_path.read_text(encoding='utf-8'))):
             with self.subTest(source=name):
-                self.assertNotIn('href="/desk/reli-lims/test-request"', source)
-                self.assertIn('href="/desk/reli-lims/test-request?docstatus=1"', source)
+                for href in re.findall(r'/desk/reli-lims/test-request[^"\s]*', source):
+                    if 'customer_confirmation_state=' in href:
+                        # 待客户确认的入口本来就该是 docstatus=0，由下面的断言单独管。
+                        continue
+                    self.assertIn('docstatus=1', href, f'{name} 出现未过滤的委托单入口：{href}')
         entry = {row['label']: row for row in sidebar['items']}['检测委托单']
         self.assertEqual(entry['link_type'], 'URL')
         self.assertEqual(entry['url'], '/desk/reli-lims/test-request?docstatus=1')
+        confirmation = {row['label']: row for row in sidebar['items']}['客户确认委托']
+        self.assertEqual(confirmation['url'],
+                         '/desk/reli-lims/test-request'
+                         '?customer_confirmation_state=Awaiting%20Customer%20Confirmation')
 
 
 class FakeDb:

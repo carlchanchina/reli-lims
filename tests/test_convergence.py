@@ -162,7 +162,7 @@ class TestCrmNavigation(unittest.TestCase):
             self.assertNotIn('crm-customer-360', row['url'])
         shortcut_labels = {row['label'] for row in definition['shortcuts']}
         card_labels = {row['label'] for row in definition['links'] if row['type'] == 'Card Break'}
-        self.assertEqual(shortcut_labels, {'返回 RELI LIMS V2', '客户', '报价单',
+        self.assertEqual(shortcut_labels, {'客户', '报价单',
                                            '客户确认', '销售订单', '打开 CRM'})
         used = set()
         for block in json.loads(definition['content']):
