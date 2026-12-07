@@ -33,6 +33,11 @@
                 const text = (item.textContent || '').trim();
                 if (REMOVE_LABELS.includes(text) || REMOVE_GROUPS.includes(text)) item.remove();
             });
+            // 直接挂在 custom-actions 下的裸按钮（suite 的「生成 PDF」就是这种）
+            $area.querySelectorAll('button').forEach((btn) => {
+                const text = (btn.textContent || '').trim();
+                if (REMOVE_LABELS.includes(text)) btn.remove();
+            });
         });
     };
 
