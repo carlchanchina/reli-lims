@@ -101,7 +101,6 @@ def execute():
                 old,
                 new,
                 force=True,             # DocType.allow_rename is 0 for these three
-                ignore_permissions=True,
                 show_alert=False,
                 rebuild_search=False,
             )
