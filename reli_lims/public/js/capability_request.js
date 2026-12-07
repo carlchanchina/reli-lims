@@ -73,7 +73,7 @@ frappe.ui.form.on("Test Request", {
                 },
             });
         });
-        frm.add_custom_button(__("从报价导入项目"), () => frappe.prompt(
+        reli_lims.form_actions.menu(frm, __("从报价导入项目"), () => frappe.prompt(
             [{
                 fieldtype: "Link", options: "Quotation", fieldname: "quotation", label: __("报价"), reqd: 1,
                 get_query: () => ({

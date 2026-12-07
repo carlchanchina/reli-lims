@@ -22,6 +22,7 @@ function list_settings() {
 function form(doc, can_read) {
     const registrations = [];
     const buttons = new Map();
+    const menus = new Map();
     const frappe = {
         user_roles: ['Lab Engineer'],
         model: {can_read: doctype => can_read.includes(doctype)},
@@ -46,8 +47,11 @@ function form(doc, can_read) {
             buttons.set(label, callback);
             return {addClass() {}};
         },
+        // 官方形态：次要动作进 ⋯ 菜单，不占工具栏。
+        page: {add_menu_item(label, callback) {menus.set(label, callback);}},
     };
     handlers.refresh(frm);
+    Object.defineProperty(buttons, 'menus', {value: menus});
     return buttons;
 }
 
@@ -87,20 +91,27 @@ test('list view keeps the clickable source filter and escapes it', () => {
     assert.match(quoted, /&quot;/);
 });
 
-test('source-less draft shows no source buttons and raises nothing', () => {
+test('source-less draft shows no source button and raises nothing', () => {
     const buttons = form({quotation: '', sales_order: ''}, ['Quotation', 'Sales Order']);
-    assert.equal(buttons.has('来源报价'), false);
-    assert.equal(buttons.has('来源销售订单'), false);
+    assert.equal(buttons.size, 0);
 });
 
-test('roles without commercial DocPerm get no dead source buttons', () => {
+test('roles without commercial DocPerm get no dead source button', () => {
     const buttons = form({quotation: 'QT-1', sales_order: 'SO-1'}, []);
-    assert.equal(buttons.has('来源报价'), false);
     assert.equal(buttons.has('来源销售订单'), false);
+    assert.equal(buttons.has('来源报价'), false);
 });
 
-test('readable sources keep the existing jump buttons', () => {
+test('toolbar keeps exactly one source entry, preferring the sales order', () => {
     const buttons = form({quotation: 'QT-1', sales_order: 'SO-1'}, ['Quotation', 'Sales Order']);
-    assert.equal(buttons.has('来源报价'), true);
     assert.equal(buttons.has('来源销售订单'), true);
+    assert.equal(buttons.has('来源报价'), false);
+    assert.equal(buttons.size, 1);
+    assert.equal(buttons.menus.has('来源报价'), true);
+});
+
+test('quotation-only source falls back to the quotation jump', () => {
+    const buttons = form({quotation: 'QT-1', sales_order: ''}, ['Quotation']);
+    assert.equal(buttons.has('来源报价'), true);
+    assert.equal(buttons.size, 1);
 });

@@ -18,7 +18,7 @@ app_home = "/desk/reli-lims/reli-lims-v2"
 # FCRM routes are shared by the Workspace definition and the Quotation form.
 extend_bootinfo = "reli_lims.crm_navigation.extend_bootinfo"
 
-app_include_js = ["business_relations.bundle.js"]
+app_include_js = ["business_relations.bundle.js", "official_toolbar.bundle.js"]
 app_include_css = ["workbench.bundle.css"]
 
 add_to_apps_screen = [
@@ -41,9 +41,10 @@ after_migrate = ["reli_lims.setup_v1.after_migrate"]
 
 scheduler_events = {"daily": ["reli_lims.progress.refresh_all"]}
 
-# One shared output dialog, including ERPNext's native Quotation form.
-doctype_js = {dt: 'public/js/document_output.js'
-              for dt in ('Quotation', 'Test Request', 'Test Report')}
+# 官方表单外观：业务表单只保留两个自定义按钮（来源单据、选择检测项目），
+# 其余动作收进 ⋯ 菜单；同时摘掉 suite 重复挂的「生成 PDF / 高级文档生成」。
+doctype_js = {dt: 'public/js/official_toolbar.js'
+              for dt in ('Quotation', 'Sales Order', 'Test Request', 'Test Report')}
 
 # Sprint4: native private attachment changes invalidate technical confirmation.
 doc_events['File'] = {event: 'reli_lims.request_confirmation.file_changed' for event in ('after_insert','on_update','after_delete')}
@@ -55,9 +56,9 @@ after_migrate.append("reli_lims.capability_catalog.after_migrate")
 after_migrate.append("reli_lims.patches.p161_legacy_dictionary_cleanup.after_migrate")
 after_migrate.append("reli_lims.workbench_navigation.after_migrate")
 after_migrate.append("reli_lims.ui_terms.after_migrate")
-doctype_js["Quotation"] = ["public/js/document_output.js", "public/js/capability_quotation.js"]
+doctype_js["Quotation"] = ["public/js/official_toolbar.js", "public/js/capability_quotation.js"]
 doc_events["Quotation"] = {"validate": "reli_lims.capability_quotation.validate"}
-doctype_js["Test Request"] = ["public/js/document_output.js", "public/js/capability_request.js"]
+doctype_js["Test Request"] = ["public/js/official_toolbar.js", "public/js/capability_request.js"]
 doc_events["Test Request"]["validate"] = "reli_lims.capability_request.validate"
 doctype_js["Item"] = "public/js/item_relations.js"
 jinja = {"methods": ["reli_lims.execution_records.print_context"]}
@@ -66,6 +67,10 @@ jinja = {"methods": ["reli_lims.execution_records.print_context"]}
 after_migrate.append("reli_lims.customer_share_setup.after_migrate")
 override_whitelisted_methods = {
     "frappe.website.doctype.web_form.web_form.accept": "reli_lims.customer_share.accept",
+    # suite 的「最近生成文档」区块在无 Generated Document 读权限时抛 PermissionError，
+    # 表单上会弹红色「权限错误」。改用本仓只读入口：读不到就返回空，不改 suite 源码。
+    "suite.document_studio.api.latest_output": "reli_lims.latest_output.latest",
+    "wekona_documents.studio.api.latest_output": "reli_lims.latest_output.latest",
 }
 doc_events["Test Request"]["on_trash"] = "reli_lims.customer_share.prevent_linked_trash"
 
@@ -101,7 +106,7 @@ for _source in ("Quotation", "Sales Order"):
 doc_events["Test Request"]["validate"] = ["reli_lims.capability_request.validate", "reli_lims.sales_order_testing.validate_request_source"]
 doc_events["Asset"] = {"validate": "reli_lims.equipment.validate_asset"}
 doc_events["Test Program"]["validate"] = "reli_lims.equipment.validate_execution"
-doctype_js["Sales Order"] = "public/js/sales_order_testing.js"
+doctype_js["Sales Order"] = ["public/js/official_toolbar.js", "public/js/sales_order_testing.js"]
 doctype_js["Asset"] = "public/js/laboratory_equipment.js"
 
 doctype_js["Quotation"].append("public/js/quotation_acceptance.js")

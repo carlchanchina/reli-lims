@@ -6,13 +6,13 @@ frappe.ui.form.on("Quotation", {
             // Routes come from bootinfo so the Desk form and Workspace share one source.
             const routes = frappe.boot?.reli_crm_routes || {};
             const deals = routes.deals || "/crm/deals";
-            frm.add_custom_button(__("在 CRM 中打开"), () => {
+            reli_lims.form_actions.menu(frm, __("在 CRM 中打开"), () => {
                 window.location.assign(`${deals}/${encodeURIComponent(frm.doc.party_name)}`);
             });
         }
         if (frm.doc.docstatus !== 1 || !["Customer", "CRM Deal"].includes(frm.doc.quotation_to) ||
             !frappe.model.can_write("Quotation")) return;
-        frm.add_custom_button(__("记录客户接受"), () => frappe.prompt([
+        reli_lims.form_actions.menu(frm, __("记录客户接受"), () => frappe.prompt([
             {fieldname: "customer_contact", fieldtype: "Data", label: __("客户接受人／凭据说明"), reqd: 1},
         ], async values => {
             await frappe.call("reli_lims.sales_order_testing.accept_quotation", {name: frm.doc.name, ...values});

@@ -1,3 +1,16 @@
+// 工具栏保持官方形态：次要动作进 ⋯ 菜单；离线桩没有 page 时退回一级按钮，便于单测点击。
+const reli_menu = (frm, label, action) => {
+    if (typeof reli_lims !== 'undefined' && reli_lims.form_actions) {
+        reli_lims.form_actions.menu(frm, label, action);
+        return;
+    }
+    if (frm.page && typeof frm.page.add_menu_item === 'function') {
+        frm.page.add_menu_item(label, action);
+        return;
+    }
+    frm.add_custom_button(label, action);
+};
+
 frappe.ui.form.on('Test Request', {
     setup(frm) {
         // 实验室角色不持有 Customer / Quotation / Sales Order 的 DocPerm
@@ -20,20 +33,27 @@ frappe.ui.form.on('Test Request', {
         frm.events.apply_company_default(frm);
         // 来源单据是商务侧文档：实验室角色没有 DocPerm，只有可读的角色才给跳转，
         // 避免无来源草稿出现空按钮或点了报权限错误。连接本身由 DocType Link 提供。
-        if (frm.doc.sales_order && frappe.model.can_read('Sales Order')) {
-            frm.add_custom_button(__("来源销售订单"), () => frappe.set_route("Form", "Sales Order", frm.doc.sales_order));
-        }
-        if (frm.doc.quotation && frappe.model.can_read('Quotation')) {
-            frm.add_custom_button(__("来源报价"), () => frappe.set_route("Form", "Quotation", frm.doc.quotation));
+        // 工具栏只放一个「来源单据」：优先销售订单，其次报价单；其余来源进 ⋯ 菜单。
+        const source = frm.doc.sales_order && frappe.model.can_read('Sales Order')
+            ? {label: __("来源销售订单"), doctype: 'Sales Order', name: frm.doc.sales_order}
+            : (frm.doc.quotation && frappe.model.can_read('Quotation')
+                ? {label: __("来源报价"), doctype: 'Quotation', name: frm.doc.quotation}
+                : null);
+        if (source) {
+            frm.add_custom_button(source.label, () => frappe.set_route("Form", source.doctype, source.name));
+            if (frm.doc.quotation && source.doctype !== 'Quotation' && frappe.model.can_read('Quotation')) {
+                reli_menu(frm, __("来源报价"),
+                    () => frappe.set_route("Form", "Quotation", frm.doc.quotation));
+            }
         }
         frm.events.update_choices(frm);
         if (frm.doc.docstatus === 0 && !frm.is_new() &&
             frappe.user_roles.some(role => ['Lab Manager', 'Lab Engineer'].includes(role))) {
-            frm.add_custom_button(__('请求客户确认'), () => {
+            reli_menu(frm, __('请求客户确认'), () => {
                 if (frm.is_dirty()) { frappe.msgprint(__('请先保存委托内容，再请求客户确认。')); return; }
                 frm.call('request_customer_confirmation').then(() => frm.reload_doc());
             });
-            frm.add_custom_button(__('分享私有附件给客户'), () => {
+            reli_menu(frm, __('分享私有附件给客户'), () => {
                 if (frm.is_dirty()) { frappe.msgprint(__('请先保存委托内容，再分享附件。')); return; }
                 frappe.prompt([{fieldname:'file_id',fieldtype:'Link',options:'File',label:__('当前委托私有附件'),reqd:1,
                     get_query: () => ({filters:{attached_to_doctype:'Test Request',attached_to_name:frm.doc.name,is_private:1}})}],
@@ -43,12 +63,12 @@ frappe.ui.form.on('Test Request', {
         frm.events.customer_collaboration(frm);
         if (frm.doc.docstatus !== 1) return;
         if (frm.doc.project) {
-            frm.add_custom_button(__("项目"), () => frappe.set_route('Form', 'Project', frm.doc.project));
-            frm.add_custom_button(__("任务"), () => frappe.set_route('List', 'Task', {project: frm.doc.project}));
+            reli_menu(frm, __("项目"), () => frappe.set_route('Form', 'Project', frm.doc.project));
+            reli_menu(frm, __("任务"), () => frappe.set_route('List', 'Task', {project: frm.doc.project}));
         }
         if (!frappe.user_roles.some(role => ['Lab Manager', 'Lab Engineer'].includes(role))) return;
-        frm.add_custom_button(__("登记收样"), () => frm.events.receive_samples(frm));
-        frm.add_custom_button(__("生成实验计划"), () => {
+        reli_menu(frm, __("登记收样"), () => frm.events.receive_samples(frm));
+        reli_menu(frm, __("生成实验计划"), () => {
             frappe.call({method: 'reli_lims.services.test_request.make_test_program',
                 args: {request_name: frm.doc.name}, freeze: true,
                 callback: response => {
@@ -89,10 +109,9 @@ frappe.ui.form.on('Test Request', {
     customer_collaboration(frm) {
         if (frm.doc.docstatus !== 0 || frm.is_new()) return;
         if (!frappe.user_roles.some(role => ['Lab Manager', 'Lab Engineer'].includes(role))) return;
-        const group = __('客户共同填写');
         const state = frm.doc.customer_confirmation_state;
 
-        frm.add_custom_button(__('发送客户填写链接'), () => {
+        reli_menu(frm, __('发送客户填写链接'), () => {
             if (frm.is_dirty()) { frappe.msgprint(__('请先保存委托内容，再发送客户链接。')); return; }
             const dialog = new frappe.ui.Dialog({
                 title: __('发送客户填写链接'),
@@ -117,9 +136,9 @@ frappe.ui.form.on('Test Request', {
                 },
             });
             dialog.show();
-        }, group);
+        });
 
-        frm.add_custom_button(__('查看客户链接'), () => {
+        reli_menu(frm, __('查看客户链接'), () => {
             frappe.call('reli_lims.customer_share.list_links', {name: frm.doc.name}).then(response => {
                 const rows = response.message || [];
                 if (!rows.length) { frappe.msgprint(__('尚未生成客户填写链接。')); return; }
@@ -135,21 +154,21 @@ frappe.ui.form.on('Test Request', {
                         <th>${__('首次填写')}</th><th>${__('填写次数')}</th></tr></thead><tbody>${body}</tbody></table>`,
                 });
             });
-        }, group);
+        });
 
         if (['Draft', 'Awaiting Customer Confirmation', 'Needs Reconfirmation'].includes(state)) {
-            frm.add_custom_button(__('撤销客户链接'), () => {
+            reli_menu(frm, __('撤销客户链接'), () => {
                 frappe.confirm(__('撤销后客户将无法再通过现有链接填写，是否继续？'), () => {
                     frm.call('revoke_customer_fill_link').then(() => {
                         frappe.show_alert({message: __('链接已撤销'), indicator: 'orange'});
                         frm.reload_doc();
                     });
                 });
-            }, group);
+            });
         }
 
         if (state === 'Awaiting Lab Review') {
-            frm.add_custom_button(__('实验室审核'), () => {
+            reli_menu(frm, __('实验室审核'), () => {
                 const dialog = new frappe.ui.Dialog({
                     title: __('实验室审核客户填写内容'),
                     fields: [{fieldname: 'note', fieldtype: 'Small Text', label: __('审核意见')}],
@@ -165,7 +184,7 @@ frappe.ui.form.on('Test Request', {
                     },
                 });
                 dialog.show();
-            }, group).addClass('btn-primary');
+            });
         }
     },
     update_choices(frm) {

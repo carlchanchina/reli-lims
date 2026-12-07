@@ -25,20 +25,14 @@ def _app(root, hooks_source, name="app"):
 
 
 class DoctypeJsGuardTests(unittest.TestCase):
-    def test_reli_lims_registers_one_generation_entry_per_form(self):
-        """静态断言：本仓每张表单只有一套生成入口，且只调 wekona_documents 的生成接口。"""
-        source = (ROOT / "reli_lims/public/js/document_output.js").read_text(encoding="utf-8")
-
-        self.assertEqual(source.count("add_custom_button(__('生成文档')"), 1)
-        self.assertNotIn("高级文档生成", source)
-        self.assertNotIn("生成 PDF", source)
-        generation_calls = [
-            line.strip() for line in source.splitlines()
-            if "generate_blocks" in line and "method" in line or "generate_blocks'" in line
-        ]
-        self.assertTrue(generation_calls)
-        for line in generation_calls:
-            self.assertIn("wekona_documents.studio.api.generate_blocks", line)
+    def test_reli_lims_does_not_render_a_second_generation_entry(self):
+        """静态断言：本仓表单不再自己挂文档生成按钮（reli-lims#81 起回到官方工具栏）。"""
+        for js in (ROOT / "reli_lims/public/js").glob("*.js"):
+            source = js.read_text(encoding="utf-8")
+            self.assertNotIn("document_output.js", source)
+            self.assertNotIn("add_custom_button(__('生成文档')", source, js.name)
+            self.assertNotIn("add_custom_button(__('最近生成文档')", source, js.name)
+        self.assertFalse((ROOT / "reli_lims/public/js/document_output.js").exists())
 
     def test_same_script_on_same_doctype_from_two_apps_is_a_conflict(self):
         with tempfile.TemporaryDirectory() as tmp:

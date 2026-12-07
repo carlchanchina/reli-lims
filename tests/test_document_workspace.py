@@ -19,10 +19,12 @@ class WorkspaceFinalTests(unittest.TestCase):
                          {'Test Item Catalog', 'Test Object', 'Test Standard', 'Laboratory Profile',
                           'Capability Source', 'Laboratory Capability', 'Item', 'Asset'})
 
-    def test_hooks_attach_one_shared_output_ui_to_three_native_forms(self):
+    def test_generation_ui_is_not_attached_to_native_forms(self):
+        """工具栏回到官方形态后，表单上不再挂文档生成入口（reli-lims#81）。"""
         import runpy
         hooks = runpy.run_path(str(ROOT / 'reli_lims/hooks.py'))
-        for dt in ('Quotation', 'Test Request', 'Test Report'):
+        for dt in ('Quotation', 'Sales Order', 'Test Request', 'Test Report'):
             scripts = hooks['doctype_js'][dt]
             scripts = [scripts] if isinstance(scripts, str) else scripts
-            self.assertEqual(scripts.count('public/js/document_output.js'), 1)
+            self.assertNotIn('public/js/document_output.js', scripts)
+            self.assertEqual(scripts.count('public/js/official_toolbar.js'), 1)
