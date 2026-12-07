@@ -81,7 +81,7 @@ class OfficialToolbarTest(unittest.TestCase):
 
     def test_no_document_generation_buttons_on_forms(self):
         for name, path in _js_files().items():
-            if name == "official_toolbar.js":
+            if name in ("official_toolbar.js", "official_toolbar.bundle.js"):
                 continue
             source = path.read_text(encoding="utf-8")
             for label in FORBIDDEN_IN_TOOLBAR:
@@ -95,6 +95,9 @@ class OfficialToolbarTest(unittest.TestCase):
         self.assertIn("REMOVE_LABELS = ['生成 PDF']", source)
         self.assertIn("'文档工作台'", source)
         # suite 在本仓之后加载，移除必须延后并重试。
+        import runpy
+        hooks = runpy.run_path(str(ROOT / "reli_lims" / "hooks.py"))
+        self.assertIn("official_toolbar.bundle.js", hooks["app_include_js"])
         self.assertIn("const tries = [0, ", source)
         self.assertIn("MutationObserver", source)
 
