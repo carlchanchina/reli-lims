@@ -8,7 +8,7 @@ frappe.ui.form.on("Quotation", {
             const deals = routes.deals || "/crm/deals";
             frm.add_custom_button(__("在 CRM 中打开"), () => {
                 window.location.assign(`${deals}/${encodeURIComponent(frm.doc.party_name)}`);
-            });
+            }, __("客户"));
         }
         if (frm.doc.docstatus !== 1 || !["Customer", "CRM Deal"].includes(frm.doc.quotation_to) ||
             !frappe.model.can_write("Quotation")) return;
@@ -17,6 +17,6 @@ frappe.ui.form.on("Quotation", {
         ], async values => {
             await frappe.call("reli_lims.sales_order_testing.accept_quotation", {name: frm.doc.name, ...values});
             await frm.reload_doc();
-        }));
+        }), __("客户"));
     },
 });

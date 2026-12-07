@@ -72,7 +72,7 @@ frappe.ui.form.on("Test Request", {
                     reli_lims.requests.add_items(frm, message);
                 },
             });
-        });
+        }, __("能力"));
         frm.add_custom_button(__("从报价导入项目"), () => frappe.prompt(
             [{
                 fieldtype: "Link", options: "Quotation", fieldname: "quotation", label: __("报价"), reqd: 1,
@@ -83,7 +83,7 @@ frappe.ui.form.on("Test Request", {
             }],
             values => reli_lims.requests.import_quote(frm, values.quotation),
             __("从报价导入项目"),
-        ));
+        ), __("能力"));
         if (frm.is_new() && frappe.route_options?.reli_source_quotation) {
             const name = frappe.route_options.reli_source_quotation;
             delete frappe.route_options.reli_source_quotation;

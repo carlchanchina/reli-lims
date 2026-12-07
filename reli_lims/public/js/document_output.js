@@ -85,7 +85,7 @@ if (!frappe.reli_document_output_registered) {
                         }
                     });
                     dialog.show();
-                });
+                }, __('文档'));
                 // 最近一次生成的文档：查 reli_lims 自己的统一入口（#72）。
                 // 产出实际写在 suite 的 DS Generation，旧接口查 Generated Document 恒空，
                 // 且无该 DocType 读权限时抛 PermissionError 弹红色错误——这里一律降级成灰色提示。
@@ -113,7 +113,7 @@ if (!frappe.reli_document_output_registered) {
                             ? `<a href="${frappe.utils.escape_html(href)}" target="_blank" rel="noopener">` +
                               `${frappe.utils.escape_html(label)}</a>`
                             : frappe.utils.escape_html(label)});
-                });
+                }, __('文档'));
             }
         });
     }

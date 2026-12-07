@@ -60,17 +60,17 @@ frappe.ui.form.on("Sales Order", {
                         await reli_lims.capabilities.mount(frm, "sales_order");
                     },
                 });
-            });
+            }, __("订单"));
         }
         if (frm.is_new()) return;
         for (const name of new Set((frm.doc.items || []).map(row => row.prevdoc_docname).filter(Boolean))) {
-            frm.add_custom_button(__("来源报价") + " " + name, () => frappe.set_route("Form", "Quotation", name));
+            frm.add_custom_button(__("来源报价") + " " + name, () => frappe.set_route("Form", "Quotation", name), __("订单"));
         }
         if (frm.doc.docstatus === 1 && frappe.model.can_write("Sales Order")) {
             frm.add_custom_button(__("重试生成检测委托"), async () => {
                 await frappe.call("reli_lims.sales_order_testing.retry", {name: frm.doc.name});
                 await frm.reload_doc();
-            });
+            }, __("订单"));
         }
         const host = frm.fields_dict.custom_reli_requests?.$wrapper;
         if (!host) return;

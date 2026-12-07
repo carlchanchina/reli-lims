@@ -31,7 +31,7 @@ frappe.ui.form.on("Quotation", {
                     await reli_lims.capabilities.mount(frm, "quotation");
                 },
             });
-        });
+        }, __("订单"));
     },
 });
 
