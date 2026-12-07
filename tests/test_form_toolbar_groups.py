@@ -97,6 +97,14 @@ class OfficialToolbarTest(unittest.TestCase):
         # suite 在本仓之后加载，移除必须延后一拍。
         self.assertIn("setTimeout(", source)
 
+    def test_suite_latest_output_is_overridden_quietly(self):
+        """suite 的「最近生成文档」区块改走本仓只读入口，避免无权限时弹红色错误。"""
+        import runpy
+        hooks = runpy.run_path(str(ROOT / "reli_lims" / "hooks.py"))
+        overrides = hooks["override_whitelisted_methods"]
+        self.assertEqual(overrides.get("suite.document_studio.api.latest_output"),
+                         "reli_lims.latest_output.latest")
+
     def test_secondary_actions_are_never_grouped_in_the_toolbar(self):
         """分组下拉也算工具栏装饰，这里要求次要动作只在 menu helper 里出现。"""
         for name, path in _js_files().items():
