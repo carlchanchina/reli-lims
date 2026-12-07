@@ -98,8 +98,8 @@ class OfficialToolbarTest(unittest.TestCase):
         import runpy
         hooks = runpy.run_path(str(ROOT / "reli_lims" / "hooks.py"))
         self.assertIn("official_toolbar.bundle.js", hooks["app_include_js"])
-        self.assertIn("const tries = [0, ", source)
-        self.assertIn("MutationObserver", source)
+        self.assertIn("setInterval(sweep", source)
+        self.assertIn("sweep();\n    setInterval", source)
 
     def test_suite_latest_output_is_overridden_quietly(self):
         """suite 的「最近生成文档」区块改走本仓只读入口，避免无权限时弹红色错误。"""
