@@ -6,7 +6,7 @@ import frappe
 from reli_lims.tests import test_test_request
 from frappe.utils import today, add_days
 
-from reli_lims.sales_order_testing import accept_quotation, retry, order_scope
+from reli_lims.sales_order_testing import accept_quotation, generate_request, retry
 
 
 class TestP4OrdersEquipment(test_test_request.TestTestingRequest):
@@ -40,8 +40,12 @@ class TestP4OrdersEquipment(test_test_request.TestTestingRequest):
     def request_for(self, order):
         return frappe.get_doc("Test Request", frappe.db.get_value("Test Request", {"sales_order": order.name}, "name"))
 
-    def test_mixed_order_generates_only_testing_and_retry_is_idempotent(self):
+    def test_mixed_order_generates_only_on_explicit_action_and_is_idempotent(self):
         order = self.order()
+        order.reload()
+        self.assertEqual(order.custom_reli_generation_status, "未生成", order.custom_reli_generation_error)
+        self.assertFalse(frappe.db.exists("Test Request", {"sales_order": order.name}))
+        self.assertEqual(len(generate_request(order.name)), 1)
         order.reload()
         self.assertEqual(order.custom_reli_generation_status, "已生成", order.custom_reli_generation_error)
         request = self.request_for(order)
@@ -65,10 +69,11 @@ class TestP4OrdersEquipment(test_test_request.TestTestingRequest):
             if args and isinstance(args[0], dict) and args[0].get("doctype") == "Test Request" and str(args[0].get("title") or "").endswith("第二实验室"):
                 raise RuntimeError("P4 injected failure")
             return original(*args, **kwargs)
+        order.submit()
         with patch("reli_lims.sales_order_testing.frappe.get_doc", side_effect=fail_second):
-            order.submit()
+            generate_request(order.name)
         order.reload()
-        self.assertEqual(order.custom_reli_generation_status, "生成失败")
+        self.assertEqual(order.custom_reli_generation_status, "需人工处理")
         self.assertFalse(frappe.db.exists("Test Request", {"sales_order": order.name}))
         self.assertEqual(len(retry(order.name)), 2)
         self.assertEqual(len(retry(order.name)), 2)
@@ -82,23 +87,25 @@ class TestP4OrdersEquipment(test_test_request.TestTestingRequest):
         with self.assertRaises(frappe.ValidationError):
             order.cancel()
 
-    def test_changed_order_flags_difference_without_overwriting_request(self):
+    def test_changed_order_flags_manual_followup_without_touching_request(self):
         order = self.order()
+        generate_request(order.name)
         request = self.request_for(order)
-        original = request.order_scope_snapshot
         from reli_lims.sales_order_testing import changed
         order.items[0].qty = 2
+        order.save()
         changed(order)
+        order.reload()
         request.reload()
-        self.assertTrue(request.order_difference)
-        self.assertEqual(request.order_scope_snapshot, original)
+        self.assertEqual(order.custom_reli_generation_status, "需人工处理")
+        self.assertFalse(hasattr(request, "order_difference"))
         self.assertEqual(request.items[0].requested_quantity, 1)
 
     def test_order_without_testing_does_not_generate_request(self):
         order = self.order(submit=False)
         order.items = order.items[1:]
         order.save().submit()
-        self.assertEqual(order.custom_reli_generation_status, "无需委托")
+        self.assertEqual(order.custom_reli_generation_status, "未生成")
         self.assertFalse(frappe.db.exists("Test Request", {"sales_order": order.name}))
 
     def test_quotation_mapping_preserves_native_sources(self):
@@ -179,8 +186,7 @@ class TestP4OrdersEquipment(test_test_request.TestTestingRequest):
         request = self.request_for(order)
         self.assertEqual(request.quotation, quote.name)
         self.assertEqual(len(request.items), 1)
-        self.assertEqual(frappe.parse_json(request.order_scope_snapshot)["items"][0]["custom_reli_capability"],
-                         capability.name)
+        self.assertEqual(request.items[0].test_capability or request.items[0].get("capability"), capability.name)
 
     def test_native_order_mapping_repairs_dropped_technical_snapshot(self):
         """上游漏传技术字段时，订单保存必须从来源报价行回填，而不是静默丢失。"""

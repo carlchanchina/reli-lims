@@ -1,7 +1,5 @@
 """Native Sales Order → recoverable, idempotent testing-request drafts."""
 from copy import deepcopy
-import hashlib
-import json
 
 import frappe
 from frappe.utils import today, flt
@@ -28,9 +26,6 @@ def validate_item(doc, method=None):
 
 
 def validate_lines(doc, method=None):
-    if doc.doctype == "Sales Order" and doc.docstatus != 2:
-        from reli_lims.quotation_origin import validate_order_capacity
-        validate_order_capacity(doc)
     previous = doc.get_doc_before_save()
     if doc.doctype == "Quotation":
         for key in ("custom_reli_customer_accepted_by", "custom_reli_customer_accepted_at"):
@@ -100,7 +95,7 @@ def validate_lines(doc, method=None):
         if doc.doctype == "Sales Order" and not doc.docstatus:
             row.custom_reli_request = None
     if doc.doctype == "Sales Order" and not doc.docstatus:
-        doc.custom_reli_generation_status = "待生成" if any(r.custom_reli_business_type == TESTING for r in doc.items) else "无需委托"
+        doc.custom_reli_generation_status = "未生成" if any(r.custom_reli_business_type == TESTING for r in doc.items) else None
 
 
 def quotation_customer(name):
@@ -144,21 +139,6 @@ def inherit_quotation_terms(doc, method=None):
                 row.delivery_date = doc.delivery_date
 
 
-def order_scope(order):
-    return {"customer": order.customer, "company": order.company,
-        "delivery_date": str(order.delivery_date or ""),
-        "items": [{"name": r.name, "item_code": r.item_code, "qty": flt(r.qty),
-            "returned_qty": flt(r.returned_qty), "group": r.get("custom_reli_split_group") or "",
-            "quotation": r.prevdoc_docname, "quotation_item": r.quotation_item,
-            "type": r.custom_reli_business_type,
-            **{key: frappe.parse_json(r.get(key)) if key == "custom_reli_configuration" else r.get(key) for key in TECHNICAL}}
-            for r in order.items if r.custom_reli_business_type == TESTING]}
-
-
-def scope_hash(scope):
-    return hashlib.sha256(json.dumps(scope, sort_keys=True, default=str, ensure_ascii=False).encode()).hexdigest()
-
-
 def validate_order_draft(doc):
     """Allow missing samples/technical scope only for traceable order drafts."""
     if not doc.get("sales_order") or doc.docstatus:
@@ -171,16 +151,12 @@ def validate_order_draft(doc):
 
 
 def validate_request_source(doc, method=None):
+    """Request items must still point at a submitted order line; no snapshot diffs."""
     previous = doc.get_doc_before_save()
-    if previous and (doc.sales_order != previous.sales_order or
-            frappe.parse_json(doc.order_scope_snapshot) != frappe.parse_json(previous.order_scope_snapshot)):
-        frappe.throw("订单来源和原始范围快照不能修改。")
+    if previous and doc.sales_order != previous.sales_order:
+        frappe.throw("订单来源不能修改。")
     sourced = [r for r in doc.items if r.get("source_sales_order_item")]
-    if previous and previous.get("order_scope_snapshot"):
-        old_sources = {r.source_sales_order_item for r in previous.items}
-        if {r.source_sales_order_item for r in doc.items} != old_sources:
-            frappe.throw("订单生成的委托须保留原订单行，拆分请在订单提交前设置委托拆分组。")
-    if not sourced and not doc.get("order_scope_snapshot"):
+    if not sourced:
         return
     if not doc.sales_order:
         frappe.throw("订单来源行必须保留销售订单。")
@@ -189,8 +165,6 @@ def validate_request_source(doc, method=None):
     if order.docstatus != 1 or order.customer != doc.customer or order.company != doc.company:
         frappe.throw("订单来源已失效或与委托客户、公司不一致。")
     rows = {r.name: r for r in order.items}
-    if not previous and doc.get("order_scope_snapshot") and scope_hash(frappe.parse_json(doc.order_scope_snapshot)) != scope_hash(order_scope(order)):
-        frappe.throw("新委托的订单范围快照与来源不一致。")
     seen = set()
     for row in sourced:
         source = rows.get(row.source_sales_order_item)
@@ -207,37 +181,24 @@ def validate_request_source(doc, method=None):
         if other:
             frappe.throw("此订单行已关联另一委托，不能重复生成。")
         seen.add(row.source_sales_order_item)
-    original = frappe.parse_json(doc.get("order_scope_snapshot"))
-    changed = original and scope_hash(original) != scope_hash(order_scope(order))
-    doc.order_difference = "订单数量、技术范围、交期或退货已变化，请核对并重新确认。" if changed else ""
-    if doc.docstatus == 1 and changed:
-        frappe.throw(doc.order_difference)
-    if doc.get("order_scope_snapshot") and doc.docstatus == 1:
-        if len(sourced) != len(doc.items):
-            frappe.throw("订单委托不能加入无订单来源的检测行。")
-        if any(flt(r.requested_quantity) != flt(rows[r.source_sales_order_item].qty) for r in sourced):
-            frappe.throw("委托服务数量与订单不一致，请先处理商业差异。")
 
 
 def generate(order):
+    """Idempotent, explicitly triggered request generation for submitted orders."""
     from reli_lims.capability_request import to_request_item
-    scope = order_scope(order)
     candidates = [r for r in order.items if r.custom_reli_business_type == TESTING]
     if not candidates:
-        order.db_set("custom_reli_generation_status", "无需委托", update_modified=False)
+        order.db_set("custom_reli_generation_status", "未生成", update_modified=False)
         return []
     existing = frappe.get_all("Test Request", filters={"sales_order": order.name}, pluck="name")
     if existing:
-        linked = frappe.get_all("Test Request Item", filters={"parent": ["in", existing]}, pluck="source_sales_order_item")
-        if set(linked) != {r.name for r in candidates}:
-            frappe.throw("已有委托范围与订单不同，请人工处理差异，禁止重复生成。")
-        for name in existing:
-            request = frappe.get_doc("Test Request", name)
-            if scope_hash(frappe.parse_json(request.order_scope_snapshot)) != scope_hash(scope):
-                frappe.throw("已有委托与订单存在差异，请人工核对。")
+        linked = frappe.get_all("Test Request Item",
+                                filters={"parent": ["in", existing]}, pluck="source_sales_order_item")
+        if set(filter(None, linked)) != {r.name for r in candidates}:
+            frappe.throw("已有委托范围与订单不同，请人工处理后再生成。")
         return existing
     if order.amended_from and frappe.db.exists("Test Request", {"sales_order": order.amended_from}):
-        frappe.throw("原订单已有检测委托，修订订单须先人工处理原委托，禁止自动重复履约。")
+        frappe.throw("原订单已有检测委托，修订订单须先人工处理原委托。")
     groups = {}
     for row in candidates:
         groups.setdefault(row.get("custom_reli_split_group") or "默认", []).append(row)
@@ -248,8 +209,7 @@ def generate(order):
             customer=order.customer, company=order.company, sales_order=order.name,
             quotation=next(iter(quotations)) if len(quotations) == 1 else None,
             request_date=today(), delivery_date=order.delivery_date or today(),
-            customer_expected_tests="、".join(r.item_name for r in rows),
-            order_scope_snapshot=scope, items=[]))
+            customer_expected_tests="、".join(r.item_name for r in rows), items=[]))
         for i, row in enumerate(rows, 1):
             config = frappe.parse_json(row.get("custom_reli_configuration"))
             values = to_request_item(deepcopy(config)) if config else dict(
@@ -259,31 +219,36 @@ def generate(order):
                 source_sales_order_item=row.name, source_quotation=row.prevdoc_docname,
                 source_quotation_item=row.quotation_item,
                 requested_quantity=row.qty))
-        # Internal automation is bounded by a locked, submitted order and its testing lines.
         request.insert(ignore_permissions=True)
         names.append(request.name)
         for row in rows:
-            frappe.db.set_value("Sales Order Item", row.name, "custom_reli_request", request.name, update_modified=False)
+            frappe.db.set_value("Sales Order Item", row.name, "custom_reli_request", request.name,
+                                update_modified=False)
     return names
 
 
 def process(order):
+    """Run generation in a savepoint and record one of three states."""
     frappe.db.savepoint("reli_order_requests")
     try:
         names = generate(order)
-        order.db_set({"custom_reli_generation_status": "已生成" if names else "无需委托",
+        status = "已生成" if names else "未生成"
+        order.db_set({"custom_reli_generation_status": status,
                       "custom_reli_generation_error": ""}, update_modified=False)
         return names
     except Exception:
         frappe.db.rollback(save_point="reli_order_requests")
         error = frappe.log_error(title=f"检测委托生成失败 {order.name}", message=frappe.get_traceback())
-        order.db_set({"custom_reli_generation_status": "生成失败",
-            "custom_reli_generation_error": f"自动生成失败，请修正后重试。错误记录 {error.name}"}, update_modified=False)
+        order.db_set({"custom_reli_generation_status": "需人工处理",
+            "custom_reli_generation_error": f"生成失败，请修正后重试。错误记录 {error.name}"},
+            update_modified=False)
         return []
 
 
 def on_submit(doc, method=None):
-    process(doc)
+    """Orders no longer auto-generate drafts; the user triggers generation explicitly."""
+    if any(r.custom_reli_business_type == TESTING for r in doc.items):
+        doc.db_set("custom_reli_generation_status", "未生成", update_modified=False)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -321,7 +286,8 @@ def prepare_lines(selections):
 
 
 @frappe.whitelist(methods=["POST"])
-def retry(name):
+def generate_request(name):
+    """Explicit user-triggered generation; idempotent on repeated clicks."""
     order = frappe.get_doc("Sales Order", name, for_update=True)
     order.check_permission("write")
     if order.docstatus != 1:
@@ -329,32 +295,28 @@ def retry(name):
     return process(order)
 
 
+def retry(name):
+    return generate_request(name)
+
+
 @frappe.whitelist()
 def requests(name):
     order = frappe.get_doc("Sales Order", name)
     order.check_permission("read")
-    rows = frappe.get_list("Test Request", filters={"sales_order": name},
-        fields=["name", "title", "docstatus", "business_stage", "order_difference", "order_scope_snapshot"], page_length=100)
-    for row in rows:
-        original = frappe.parse_json(row.pop("order_scope_snapshot", None))
-        if original and scope_hash(original) != scope_hash(order_scope(order)):
-            row.order_difference = "订单范围或数量已变化，请人工核对委托。"
-    return rows
+    return frappe.get_list("Test Request", filters={"sales_order": name},
+        fields=["name", "title", "docstatus", "business_stage"], page_length=100)
 
 
 def changed(doc, method=None):
+    """Order edits/cancels only flag existing requests for manual follow-up."""
     names = frappe.get_all("Test Request", filters={"sales_order": doc.name}, pluck="name")
     if not names:
         return
-    difference = "订单已取消，请人工处理关联委托。" if doc.docstatus == 2 else ""
-    for name in names:
-        snapshot = frappe.parse_json(frappe.db.get_value("Test Request", name, "order_scope_snapshot"))
-        if not snapshot or scope_hash(snapshot) != scope_hash(order_scope(doc)):
-            difference = "订单数量、技术范围、交期或退货已变化，请人工处理关联委托。"
-        frappe.db.set_value("Test Request", name, "order_difference", difference, update_modified=False)
-    if difference:
-        doc.db_set({"custom_reli_generation_status": "需人工处理", "custom_reli_generation_error": difference}, update_modified=False)
-        frappe.msgprint(difference)
+    reason = "订单已取消，请人工处理关联委托。" if doc.docstatus == 2 else \
+        "订单已变更（数量/技术范围/交期/退货），请人工核对关联委托。"
+    doc.db_set({"custom_reli_generation_status": "需人工处理",
+                "custom_reli_generation_error": reason}, update_modified=False)
+    frappe.msgprint(reason)
 
 
 def before_cancel(doc, method=None):
@@ -392,9 +354,3 @@ def commercial_return_changed(doc, method=None):
     for name in sorted(filter(None, names)):
         if frappe.db.exists("Test Request", {"sales_order": name}):
             changed(frappe.get_doc("Sales Order", name))
-
-
-def reconcile_orders():
-    names = frappe.get_all("Test Request", filters={"sales_order": ["is", "set"], "order_scope_snapshot": ["is", "set"]}, pluck="sales_order")
-    for name in sorted(set(names)):
-        changed(frappe.get_doc("Sales Order", name))

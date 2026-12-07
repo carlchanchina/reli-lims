@@ -32,7 +32,7 @@ def after_migrate():
                                          in_list_view=0, fetch_from="item_code.custom_reli_business_type"),
                   field("custom_reli_request", "检测委托单", "Link", "Test Request", read_only=1, allow_on_submit=1),
                   field("custom_reli_split_group", "委托拆分组", "Data", description="留空归入同一委托。按实验室或履约要求填写独立组名。")],
-              "Sales Order": [field("custom_reli_generation_status", "检测委托生成状态", "Select", "\n无需委托\n待生成\n已生成\n生成失败\n需人工处理", read_only=1, allow_on_submit=1),
+              "Sales Order": [field("custom_reli_generation_status", "检测委托生成状态", "Select", "\n未生成\n已生成\n需人工处理", read_only=1, allow_on_submit=1),
                   field("custom_reli_generation_error", "生成错误或订单差异", "Small Text", read_only=1, allow_on_submit=1),
                   field("custom_reli_requests", "检测委托关联", "HTML"),
                   source_field(),

@@ -23,7 +23,7 @@ TOOLBAR_ALLOWED = {
 
 # 必须进 ⋯ 菜单的动作（文件 → 文案）。
 MENU_REQUIRED = {
-    "sales_order_testing.js": ["重试生成检测委托"],
+    "sales_order_testing.js": ["生成检测委托"],
     "quotation_acceptance.js": ["在 CRM 中打开", "记录客户接受"],
     "capability_request.js": ["从报价导入项目"],
     "test_request.js": ["请求客户确认", "分享私有附件给客户", "发送客户填写链接",

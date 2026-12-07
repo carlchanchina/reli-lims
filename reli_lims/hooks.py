@@ -122,7 +122,6 @@ jinja["methods"].append("reli_lims.document_binding.mapping.quotation.customer_q
 
 for dt in ("Sales Invoice", "Delivery Note"):
     doc_events[dt] = {event: "reli_lims.sales_order_testing.commercial_return_changed" for event in ("on_submit", "on_cancel")}
-scheduler_events["daily"].append("reli_lims.sales_order_testing.reconcile_orders")
 
 # Declare reli_lims business DocTypes as eligible targets for Wekona Documents mapping.
 wekona_documents_mapping_apps = ["reli_lims"]
