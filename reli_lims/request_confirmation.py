@@ -4,17 +4,16 @@ import json
 import math
 
 # Explicit technical/declared scope only. Do not add modified/owner/audit, engineer,
-# engineering_review_notes, item.notes or internal final execution fields here.
+# item.notes or internal final execution fields here.
 TECHNICAL_FIELDS = ('customer','company','quotation','sales_order','execution_company','delivery_date',
  'customer_requirements','customer_expected_tests','customer_reference_standards','customer_declared_conditions','customer_shipping_details',
- 'contact_person','contact_phone','contact_email','applicant_address','report_requirements','report_company','report_address',
- 'report_language','report_copies','report_format','sample_handling_notes','sample_return','result_judgment','judgment_basis',
- 'fixture_required','fixture_provider','method_choice_consent','subcontract_consent','customer_attachment')
+ 'contact_person','contact_phone','contact_email','report_requirements',
+ 'sample_handling_notes','sample_return','result_judgment','judgment_basis',
+ 'subcontract_consent','customer_attachment')
 CHILD_FIELDS = {
  'samples': ('sample_code','customer_sample_code','product_name','model','serial_no','quantity','dimensions','weight_kg'),
  'items': ('item_code','test_method','standard','test_condition'),
  'sample_assignments': ('item_code','sample_code'),
- 'photos': ('sample_code','photo'),
 }
 PROTECTED = ('customer_confirmation_state','customer_confirmed_by','customer_confirmed_at','customer_confirmation_fingerprint','lab_reviewed_by','lab_reviewed_at')
 _MUTATION = object()
@@ -198,13 +197,11 @@ def share_customer_attachment(doc, file_id):
 
 TECHNICAL_LABELS = {
  'customer':'委托单位','company':'商业所属公司','quotation':'来源报价','sales_order':'来源销售订单','execution_company':'执行公司（指定值）',
- 'report_company':'报告抬头','report_address':'报告地址','report_language':'报告语言','report_copies':'报告份数','report_format':'报告形式',
  'sample_handling_notes':'样品处置要求','sample_return':'样品返还安排','result_judgment':'结果判定要求','judgment_basis':'判定依据',
- 'fixture_required':'工装要求','fixture_provider':'工装提供方','method_choice_consent':'方法选择许可','subcontract_consent':'分包许可',
- 'customer_attachment':'客户补充附件',
+ 'subcontract_consent':'分包许可','customer_attachment':'客户补充附件',
 }
 PUBLIC_EDIT_FIELDS = ('customer_requirements','customer_expected_tests','customer_reference_standards','customer_declared_conditions','customer_shipping_details',
- 'contact_person','contact_phone','contact_email','applicant_address','delivery_date','report_requirements')
+ 'contact_person','contact_phone','contact_email','delivery_date','report_requirements')
 
 def technical_details(data):
     # Every top-level fingerprint field is either customer-editable and shown in
@@ -224,16 +221,5 @@ def technical_details(data):
     return result
 
 
-def shared_photos(doc):
-    import frappe
-    result=[]
-    for row in doc.get('photos') or []:
-        file=frappe.db.get_value('File',dict(file_url=row.photo,is_private=1,reli_customer_visible=1,attached_to_doctype='Test Request',attached_to_name=doc.name),['name','file_name'],as_dict=True)
-        if file:result.append(dict(sampleCode=row.sample_code,fileId=file.name,name=file.file_name))
-    return result
-
-
 def confirmation_blockers(doc):
-    result=confirmation_missing(doc.as_dict())
-    if len(shared_photos(doc))!=len(doc.get('photos') or []):result.append('shared_sample_photos')
-    return sorted(set(result))
+    return sorted(set(confirmation_missing(doc.as_dict())))

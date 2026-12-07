@@ -43,7 +43,7 @@ class TestTestingRequest(IntegrationTestCase):
     def request(self):
         return frappe.get_doc(dict(doctype='Test Request',title='DEMO intake',
             customer=self.customer.name,company=self.company.name,request_date=today(),
-            delivery_date=add_days(today(),7),report_copies=1,quotation=self.quotation.name,
+            delivery_date=add_days(today(),7),quotation=self.quotation.name,
             customer_requirements='Acceptance test only',customer_expected_tests='Verify sample integrity',
             contact_person='Acceptance Contact',contact_email='acceptance@example.test',
             samples=[dict(sample_code=code,product_name='Device '+code,model='A',
@@ -62,15 +62,6 @@ class TestTestingRequest(IntegrationTestCase):
     def receipts(self):
         return [dict(sample_code=code,quantity=1,received_date=today(),received_by='Administrator')
                 for code in ('S1','S2')]
-
-    def image_file(self, request, private=1):
-        from io import BytesIO
-        from PIL import Image
-        buffer = BytesIO()
-        Image.new('RGB', (2, 2), color='white').save(buffer, format='PNG')
-        return frappe.get_doc(dict(doctype='File', file_name='sample.png', is_private=private,
-            content=buffer.getvalue(), attached_to_doctype='Test Request',
-            attached_to_name=request.name)).insert()
 
     def test_confirmation_receipt_and_program_are_idempotent(self):
         request=self.request()
@@ -97,13 +88,6 @@ class TestTestingRequest(IntegrationTestCase):
         receive_samples(request.name,self.receipts()[:1])
         with self.assertRaisesRegex(frappe.ValidationError,'S2'):
             make_test_program(request.name)
-
-    def test_private_photo_must_belong_to_request(self):
-        request=self.request()
-        photo = self.image_file(request, private=0)
-        request.append('photos',dict(sample_code='S1',photo=photo.file_url))
-        with self.assertRaises(frappe.ValidationError):
-            request.save()
 
     def test_confirmation_fields_cannot_be_forged(self):
         request=self.request()
@@ -132,28 +116,6 @@ class TestTestingRequest(IntegrationTestCase):
         sample.save()
         self.assertEqual(names, receive_samples(request.name, self.receipts()))
 
-    def test_private_photo_is_copied_to_received_sample(self):
-        from reli_lims.request_confirmation import share_customer_attachment
-
-        request = self.request()
-        image = self.image_file(request)
-        request.append('photos', dict(sample_code='S1', photo=image.file_url))
-        request.save()
-        share_customer_attachment(request, image.name)
-        self.submit(request)
-        name = receive_samples(request.name, self.receipts()[:1])[0]
-        self.assertTrue(frappe.db.exists('File', dict(file_url=image.file_url, is_private=1,
-            attached_to_doctype='Sample', attached_to_name=name)))
-        self.assertTrue(frappe.db.exists('File',image.name))
-
-    def test_cross_request_photo_is_rejected(self):
-        first = self.request()
-        other = self.request()
-        photo = self.image_file(other)
-        first.append('photos',dict(sample_code='S1',photo=photo.file_url))
-        with self.assertRaises(frappe.ValidationError):
-            first.save()
-
     def test_project_failure_rolls_back_confirmation(self):
         from unittest.mock import patch
         request = self.request()
@@ -170,11 +132,20 @@ class TestTestingRequest(IntegrationTestCase):
 
     def test_partial_receipt_failure_rolls_back_batch(self):
         from unittest.mock import patch
+        from reli_lims.services import test_request as service
         request = self.submit(self.request())
+        original = service.receipt_data
+        calls = []
+
+        def fail_second(row, receipt):
+            calls.append(row['sample_code'])
+            if len(calls) == 2:
+                raise ValueError('forced receipt failure')
+            return original(row, receipt)
+
         frappe.db.savepoint('request_receipt_failure')
         try:
-            with patch('reli_lims.services.test_request.copy_sample_photos',
-                       side_effect=[None,frappe.ValidationError('forced photo failure')]):
+            with patch('reli_lims.services.test_request.receipt_data', side_effect=fail_second):
                 with self.assertRaises(frappe.ValidationError):
                     receive_samples(request.name,self.receipts())
         finally:

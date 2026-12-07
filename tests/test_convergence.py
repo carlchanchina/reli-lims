@@ -44,72 +44,113 @@ class TestConvergence(unittest.TestCase):
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUEST_SCHEMA = (ROOT / 'reli_lims/reli_lims/doctype/test_request/test_request.json')
-# Issue #54 验收标准：首屏五块 = 客户 + 来源报价/订单 + 样品 + 检测项目 + 特殊要求。
-FIRST_SCREEN_SECTIONS = ('basic', 'commercial_source', 'sample_info', 'test_info', 'requirements')
+# Issue #83 验收标准：单页三块 = 委托信息 / 样品 / 检测项目，系统信息折叠在最后。
+FIRST_SCREEN_SECTIONS = ('sec_request', 'sec_samples', 'sec_tests')
+DELETED_FIELDS = ('photos', 'payer_same_as_customer', 'payer_customer', 'report_same_as_customer',
+                  'report_company', 'report_address', 'report_language', 'report_copies',
+                  'report_format', 'test_purpose', 'fixture_required', 'fixture_provider',
+                  'test_flow_notes', 'method_choice_consent', 'customer_confirmation_notes',
+                  'engineering_review_notes', 'applicant_address')
 # 与委托事实无关的派生/同步字段：必须只读且不占首屏布局。
 DERIVED_SYSTEM_FIELDS = ('project', 'confirmed_by', 'confirmed_on', 'business_stage',
                          'sample_summary', 'test_summary', 'overdue_status', 'order_difference')
+SYSTEM_SECTION = 'sec_system'
 LAYOUT_TYPES = {'Section Break', 'Column Break', 'Tab Break', 'HTML'}
 
 
 class TestRequestFormLayout(unittest.TestCase):
-    """委托单表单收敛：系统信息默认折叠，派生字段不进首屏，字段与列一个不删。"""
+    """委托单回归"一张纸"：三个业务分区、无 Tab、字段总数 < 40。"""
 
     def setUp(self):
         self.schema = json.loads(REQUEST_SCHEMA.read_text(encoding='utf-8'))
         self.fields = {f['fieldname']: f for f in self.schema['fields']}
         self.order = self.schema['field_order']
 
-    def test_system_section_is_collapsed_by_default(self):
-        system = self.fields['system_details']
-        self.assertEqual(system['fieldtype'], 'Section Break')
-        self.assertEqual(system.get('collapsible'), 1)
-        self.assertEqual(system.get('collapsed'), 1, '系统信息分区必须默认折叠')
+    def test_form_has_no_tabs(self):
+        self.assertEqual([f['fieldname'] for f in self.schema['fields']
+                          if f['fieldtype'] == 'Tab Break'], [])
 
-    def test_first_screen_keeps_only_five_business_sections(self):
-        system_at = self.order.index('system_details')
+    def test_business_sections_are_the_expected_three(self):
+        sections = [f['fieldname'] for f in self.schema['fields']
+                    if f['fieldtype'] == 'Section Break']
+        self.assertEqual(sections, ['sec_request', 'sec_samples', 'sec_tests', SYSTEM_SECTION])
+
+    def test_first_screen_keeps_three_business_sections(self):
+        system_at = self.order.index(SYSTEM_SECTION)
         for name in FIRST_SCREEN_SECTIONS:
             with self.subTest(section=name):
-                section = self.fields[name]
-                self.assertEqual(section['fieldtype'], 'Section Break')
+                self.assertEqual(self.fields[name]['fieldtype'], 'Section Break')
                 self.assertLess(self.order.index(name), system_at)
 
     def test_visible_field_count_on_first_screen_is_bounded(self):
-        system_at = self.order.index('system_details')
+        system_at = self.order.index(SYSTEM_SECTION)
         visible = [name for name in self.order[:system_at]
                    if self.fields[name]['fieldtype'] not in LAYOUT_TYPES
                    and not self.fields[name].get('hidden')]
-        self.assertLessEqual(len(visible), 25, f'首屏字段数 {len(visible)} 超过 25')
+        self.assertLessEqual(len(visible), 15, f'首屏字段数 {len(visible)} 超过 15')
         self.assertEqual(set(visible), {'title', 'request_date', 'delivery_date', 'customer',
-                                        'contact_person', 'contact_phone', 'contact_email', 'notes',
-                                        'quotation', 'sales_order', 'samples', 'items',
+                                        'contact_person', 'contact_phone', 'contact_email',
+                                        'samples', 'items',
                                         'result_judgment', 'judgment_basis', 'subcontract_consent',
                                         'sample_return', 'sample_handling_notes', 'report_requirements'})
 
+    def test_system_section_is_collapsed_and_after_business_sections(self):
+        system = self.fields[SYSTEM_SECTION]
+        self.assertEqual(system.get('collapsible'), 1)
+        self.assertEqual(system.get('collapsed'), 1, '系统信息分区必须默认折叠')
+        self.assertEqual(self.order[-1], 'order_difference')
+        self.assertGreaterEqual(self.order.index(SYSTEM_SECTION), self.order.index('sample_assignments'))
+
     def test_derived_fields_are_read_only_and_outside_first_screen(self):
-        system_at = self.order.index('system_details')
+        system_at = self.order.index(SYSTEM_SECTION)
         for name in DERIVED_SYSTEM_FIELDS:
             with self.subTest(field=name):
                 self.assertEqual(self.fields[name].get('read_only'), 1)
                 self.assertGreater(self.order.index(name), system_at)
 
-    def test_no_field_or_column_is_removed(self):
-        # 瘦身只用 show/hide 与布局调整，历史数据与集成契约全保留。
-        self.assertEqual(len(self.schema['fields']), 58)
-        self.assertEqual(len(self.order), 58)
-        self.assertEqual(set(self.order), set(self.fields))
+    def test_source_documents_are_read_only_provenance(self):
+        for name in ('quotation', 'sales_order'):
+            with self.subTest(field=name):
+                self.assertEqual(self.fields[name].get('read_only'), 1)
+                self.assertGreater(self.order.index(name), self.order.index(SYSTEM_SECTION))
         self.assertEqual(len(self.schema['links']), 5)
 
-    def test_integration_fields_still_visible_and_indexed(self):
-        # NTBLN / Sales Order 生成委托依赖的来源字段与回指链接不受影响。
-        for name in ('quotation', 'sales_order', 'customer'):
+    def test_deleted_fields_are_gone_and_hidden_keep_reason(self):
+        for name in DELETED_FIELDS:
             with self.subTest(field=name):
-                field = self.fields[name]
-                self.assertFalse(field.get('hidden'))
-                self.assertTrue(field.get('in_list_view'))
-                self.assertEqual(field['fieldtype'], 'Link')
-        for name in ('quotation', 'sales_order'):
-            self.assertEqual(self.fields[name].get('search_index'), 1)
+                self.assertNotIn(name, self.fields)
+                self.assertNotIn(name, self.order)
+        self.assertTrue(self.fields['company'].get('hidden'), 'company 保留但隐藏')
+        self.assertTrue(self.fields['sample_assignments'].get('hidden'),
+                        'sample_assignments 保留：检测项目行的「选择适用样品」与选择能力流程共用')
+
+    def test_field_total_below_forty(self):
+        self.assertLess(len(self.schema['fields']), 40)
+        self.assertEqual(len(self.order), len(self.schema['fields']))
+        self.assertEqual(set(self.order), set(self.fields))
+
+
+class TestCenterHeadersStayNative(unittest.TestCase):
+    def test_center_workspaces_have_no_back_shortcut_or_own_heading(self):
+        for center in ('commercial_intake_center', 'laboratory_capability_center',
+                       'testing_fulfillment_center'):
+            definition = json.loads((ROOT / 'reli_lims/reli_lims/workspace' / center
+                                     / f'{center}.json').read_text(encoding='utf-8'))
+            with self.subTest(center=center):
+                labels = [row.get('label') for row in definition['shortcuts']]
+                self.assertNotIn('返回 RELI LIMS V2', labels)
+                blocks = json.loads(definition['content'])
+                self.assertFalse([b for b in blocks if b.get('type') == 'header' and 'h4' in str(b.get('data', {}).get('text', ''))])
+                self.assertFalse([b for b in blocks if b.get('type') == 'shortcut'
+                                  and b.get('data', {}).get('shortcut_name') == '返回 RELI LIMS V2'])
+
+    def test_home_and_custom_block_have_no_duplicate_quick_links(self):
+        home = (ROOT / 'reli_lims/templates/workbench/home.html').read_text(encoding='utf-8')
+        block = json.loads((ROOT / 'reli_lims/fixtures/custom_html_block.json').read_text(encoding='utf-8'))[0]['html']
+        for name, source in (('home.html', home), ('custom html block', block)):
+            with self.subTest(source=name):
+                self.assertNotIn('常用入口', source)
+                self.assertIn('center-grid', source)
 
 
 COMMERCIAL_WORKSPACE = (ROOT / 'reli_lims/reli_lims/workspace'

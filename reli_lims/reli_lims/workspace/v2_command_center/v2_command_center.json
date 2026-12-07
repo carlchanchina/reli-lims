@@ -1,121 +1,121 @@
 {
-  "doctype": "Workspace",
-  "name": "RELI LIMS V2",
-  "type": "Workspace",
-  "label": "RELI LIMS V2",
-  "title": "RELI LIMS V2 · 统一工作台",
-  "module": "Reli LIMS",
-  "icon": "lab",
-  "public": 1,
-  "is_hidden": 0,
-  "sequence_id": 0,
-  "for_user": "",
-  "parent_page": "",
-  "roles": [
-    {
-      "role": "Lab Manager"
-    },
-    {
-      "role": "Lab Engineer"
-    },
-    {
-      "role": "Lab Reviewer"
-    },
-    {
-      "role": "Sales User"
-    },
-    {
-      "role": "Sales Manager"
-    },
-    {
-      "role": "System Manager"
-    }
-  ],
-  "links": [
-    {
-      "type": "Card Break",
-      "label": "四大业务中心 · 点击进入真实页面"
-    },
-    {
-      "type": "Link",
-      "link_type": "DocType",
-      "link_to": "Customer",
-      "label": "商务中心 · 客户"
-    },
-    {
-      "type": "Link",
-      "link_type": "DocType",
-      "link_to": "Quotation",
-      "label": "商务中心 · 报价"
-    },
-    {
-      "type": "Link",
-      "link_type": "DocType",
-      "link_to": "Test Item Catalog",
-      "label": "能力中心 · 检测项目"
-    },
-    {
-      "type": "Link",
-      "link_type": "DocType",
-      "link_to": "Laboratory Capability",
-      "label": "能力中心 · 能力明细"
-    },
-    {
-      "type": "Link",
-      "link_type": "DocType",
-      "link_to": "Test Request",
-      "label": "履约中心 · 全部委托"
-    },
-    {
-      "type": "Link",
-      "link_type": "DocType",
-      "link_to": "Test Report",
-      "label": "履约中心 · 检测报告"
-    },
-    {
-      "type": "Link",
-      "link_type": "Page",
-      "link_to": "document-workbench",
-      "label": "文档中心 · 文档审核工作台"
-    }
-  ],
-  "shortcuts": [
-    {
-      "label": "1 · 商务中心",
-      "type": "URL",
-      "url": "/desk/reli-lims/commercial-intake-center",
-      "icon": "sales",
-      "color": "Blue"
-    },
-    {
-      "label": "2 · 能力中心",
-      "type": "URL",
-      "url": "/desk/reli-lims/laboratory-capability-center",
-      "icon": "branch",
-      "color": "Green"
-    },
-    {
-      "label": "3 · 履约中心",
-      "type": "URL",
-      "url": "/desk/reli-lims/testing-fulfillment-center",
-      "icon": "lab",
-      "color": "Orange"
-    },
-    {
-      "label": "4 · 文档中心",
-      "type": "URL",
-      "url": "/desk/wekona-documents/wekona-documents",
-      "icon": "file",
-      "color": "Purple"
-    }
-  ],
-  "charts": [],
-  "number_cards": [],
-  "quick_lists": [],
-  "custom_blocks": [
-    {
-      "custom_block_name": "Reli Four Centers"
-    }
-  ],
-  "content": "[{\"id\":\"v2-four-centers\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"Reli Four Centers\",\"col\":12}}]"
+ "doctype": "Workspace",
+ "name": "RELI LIMS V2",
+ "type": "Workspace",
+ "label": "RELI LIMS V2",
+ "title": "RELI LIMS V2 · 统一工作台",
+ "module": "Reli LIMS",
+ "icon": "lab",
+ "public": 1,
+ "is_hidden": 0,
+ "sequence_id": 0,
+ "for_user": "",
+ "parent_page": "",
+ "roles": [
+  {
+   "role": "Lab Manager"
+  },
+  {
+   "role": "Lab Engineer"
+  },
+  {
+   "role": "Lab Reviewer"
+  },
+  {
+   "role": "Sales User"
+  },
+  {
+   "role": "Sales Manager"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
+ "links": [
+  {
+   "type": "Card Break",
+   "label": "四大业务中心 · 点击进入真实页面"
+  },
+  {
+   "type": "Link",
+   "link_type": "DocType",
+   "link_to": "Customer",
+   "label": "商务中心 · 客户"
+  },
+  {
+   "type": "Link",
+   "link_type": "DocType",
+   "link_to": "Quotation",
+   "label": "商务中心 · 报价"
+  },
+  {
+   "type": "Link",
+   "link_type": "DocType",
+   "link_to": "Test Item Catalog",
+   "label": "能力中心 · 检测项目"
+  },
+  {
+   "type": "Link",
+   "link_type": "DocType",
+   "link_to": "Laboratory Capability",
+   "label": "能力中心 · 能力明细"
+  },
+  {
+   "type": "Link",
+   "link_type": "DocType",
+   "link_to": "Test Request",
+   "label": "履约中心 · 全部委托"
+  },
+  {
+   "type": "Link",
+   "link_type": "DocType",
+   "link_to": "Test Report",
+   "label": "履约中心 · 检测报告"
+  },
+  {
+   "type": "Link",
+   "link_type": "Page",
+   "link_to": "document-workbench",
+   "label": "文档中心 · 文档审核工作台"
+  }
+ ],
+ "shortcuts": [
+  {
+   "label": "1 · 商务中心",
+   "type": "URL",
+   "url": "/desk/reli-lims/commercial-intake-center",
+   "icon": "sales",
+   "color": "Blue"
+  },
+  {
+   "label": "2 · 能力中心",
+   "type": "URL",
+   "url": "/desk/reli-lims/laboratory-capability-center",
+   "icon": "branch",
+   "color": "Green"
+  },
+  {
+   "label": "3 · 履约中心",
+   "type": "URL",
+   "url": "/desk/reli-lims/testing-fulfillment-center",
+   "icon": "lab",
+   "color": "Orange"
+  },
+  {
+   "label": "4 · 文档中心",
+   "type": "URL",
+   "url": "/desk/wekona-documents/wekona-documents",
+   "icon": "file",
+   "color": "Purple"
+  }
+ ],
+ "charts": [],
+ "number_cards": [],
+ "quick_lists": [],
+ "custom_blocks": [
+  {
+   "custom_block_name": "Reli Four Centers"
+  }
+ ],
+ "content": "[{\"id\":\"v2-four-centers\",\"type\":\"custom_block\",\"data\":{\"custom_block_name\":\"Reli Four Centers\",\"col\":12}}]"
 }

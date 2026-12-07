@@ -51,7 +51,6 @@ WEB_FORM_FIELDS = [
     {"fieldname": "contact_person", "fieldtype": "Data", "label": "联系人", "reqd": 1},
     {"fieldname": "contact_phone", "fieldtype": "Data", "label": "联系电话"},
     {"fieldname": "contact_email", "fieldtype": "Data", "label": "联系邮箱"},
-    {"fieldname": "applicant_address", "fieldtype": "Small Text", "label": "委托单位地址"},
 
     SECTION("送样信息", "sec_samples"),
     {"fieldname": "customer_shipping_details", "fieldtype": "Small Text", "label": "送样方式与物流信息",
@@ -70,15 +69,9 @@ WEB_FORM_FIELDS = [
     {"fieldname": "judgment_basis", "fieldtype": "Small Text", "label": "判定依据",
      "depends_on": "eval:doc.result_judgment=='Required'"},
     {"fieldname": "subcontract_consent", "fieldtype": "Select", "label": "是否接受分包检测"},
-    {"fieldname": "method_choice_consent", "fieldtype": "Select", "label": "是否接受实验室选择检测方法"},
-    {"fieldname": "fixture_required", "fieldtype": "Select", "label": "是否需要专用夹具"},
-    {"fieldname": "fixture_provider", "fieldtype": "Select", "label": "夹具提供方",
-     "depends_on": "eval:doc.fixture_required=='Yes'"},
 
     SECTION("报告与样品处置", "sec_report"),
     {"fieldname": "report_requirements", "fieldtype": "Small Text", "label": "报告特殊要求"},
-    {"fieldname": "report_format", "fieldtype": "Select", "label": "报告形式"},
-    {"fieldname": "report_copies", "fieldtype": "Int", "label": "报告份数"},
     {"fieldname": "sample_return", "fieldtype": "Select", "label": "检后样品处理方式"},
     {"fieldname": "sample_handling_notes", "fieldtype": "Small Text", "label": "样品处置补充说明"},
     {"fieldname": "customer_requirements", "fieldtype": "Small Text", "label": "其他要求与说明",

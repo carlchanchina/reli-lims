@@ -4,7 +4,6 @@ from frappe import _
 from reli_lims.i18n import scope_error_message
 
 from reli_lims.request_scope import program_data, receipt_data, same_receipt
-from reli_lims.services.request_files import copy_sample_photos
 from reli_lims.validation import require_role
 
 
@@ -76,7 +75,6 @@ def receive_samples(request_name, receipts):
         else:
             sample = frappe.get_doc(dict(doctype='Sample', project=request.project,
                 test_request=request.name, request_sample_row=row.name, **values)).insert()
-            copy_sample_photos(request, code, sample)
         result.append(sample.name)
     return result
 

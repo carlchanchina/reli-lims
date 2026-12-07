@@ -5,7 +5,6 @@ from frappe.model.document import Document
 from frappe.utils import now_datetime
 
 from reli_lims.request_scope import validate_scope
-from reli_lims.services.request_files import validate_photos
 from reli_lims.validation import require_role
 
 
@@ -55,21 +54,12 @@ class TestRequest(Document):
             for dt, name in (('Customer', self.customer), ('Company', self.company)):
                 if name and not frappe.db.exists(dt, name):
                     frappe.throw(_('委托单引用的{0}不存在。').format(_(dt)))
-        if self.get('payer_same_as_customer'):
-            self.payer_customer = self.customer
-        if self.get('payer_customer') and not customer_links:
-            if not frappe.db.exists('Customer', self.payer_customer):
-                frappe.throw(_('付款客户不存在。'))
-        if self.get('report_same_as_customer'):
-            self.report_company = frappe.db.get_value('Customer', self.customer, 'customer_name')
-            self.report_address = self.get('applicant_address')
         assignments = self.get('sample_assignments') or []
         for row in self.items:
             row.applicable_sample_codes = ', '.join(pair.sample_code for pair in assignments
                                                     if pair.item_code == row.item_code)
         from reli_lims.request_commercial import validate_commercial_links
         validate_commercial_links(self)
-        validate_photos(self)
         from reli_lims.request_confirmation import validate_confirmation
         validate_confirmation(self)
 

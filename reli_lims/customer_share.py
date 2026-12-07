@@ -26,7 +26,7 @@ CUSTOMER_LOCKED_STATES = ("Customer Confirmed", "Awaiting Lab Review", "Lab Revi
 SUBMITTABLE_STATES = ("Lab Reviewed",)
 LEGACY_SUBMITTABLE_STATES = ("Customer Confirmed", "Lab Reviewed")
 
-TECHNICAL_TABLES = ("samples", "items", "sample_assignments", "photos")
+TECHNICAL_TABLES = ("samples", "items", "sample_assignments")
 # 审计只记录业务字段；框架维护的字段不进入客户可见的变更清单。
 SYSTEM_FIELDS = frozenset(("name", "owner", "creation", "modified", "modified_by", "idx",
                            "docstatus", "parent", "parentfield", "parenttype"))
@@ -34,12 +34,11 @@ SYSTEM_FIELDS = frozenset(("name", "owner", "creation", "modified", "modified_by
 # 客户唯一可写的字段集合；其余表单字段（编号、单位、状态、实验室预填项）
 # 一律以服务端既有值为准，客户提交内容直接丢弃。
 CUSTOMER_WRITABLE_FIELDS = (
-    "delivery_date", "contact_person", "contact_phone", "contact_email", "applicant_address",
+    "delivery_date", "contact_person", "contact_phone", "contact_email",
     "customer_shipping_details", "samples",
     "customer_expected_tests", "customer_reference_standards", "customer_declared_conditions",
-    "result_judgment", "judgment_basis", "subcontract_consent", "method_choice_consent",
-    "fixture_required", "fixture_provider",
-    "report_requirements", "report_format", "report_copies", "sample_return",
+    "result_judgment", "judgment_basis", "subcontract_consent",
+    "report_requirements", "sample_return",
     "sample_handling_notes", "customer_requirements",
     "customer_declaration_confirmed", "customer_attachment",
 )
@@ -590,8 +589,7 @@ def _field_label(table, fieldname):
 
 def doctype_for(table):
     return {"samples": "Test Request Sample", "items": "Test Request Item",
-            "sample_assignments": "Test Request Item Sample",
-            "photos": "Test Request Photo"}[table]
+            "sample_assignments": "Test Request Item Sample"}[table]
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -661,8 +659,6 @@ def lab_review(name, approve=1, note=None):
     doc.customer_confirmation_state = "Lab Reviewed" if approved else "Awaiting Customer Confirmation"
     doc.lab_reviewed_by = frappe.session.user
     doc.lab_reviewed_at = now_datetime()
-    if note:
-        doc.engineering_review_notes = str(note)[:2000]
     doc.flags._reli_customer_confirmation_mutation = _mutation_token()
     try:
         doc.save(ignore_permissions=True)

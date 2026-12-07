@@ -52,27 +52,13 @@ def validate_scope(data):
         assigned.add(pair[0])
     if assigned != item_codes:
         raise ValueError('Every test item needs at least one applicable sample.')
-    for photo in data.get('photos') or []:
-        if photo.get('sample_code') not in sample_codes or not photo.get('photo'):
-            raise ValueError('Every photo needs a sample from this request and an image.')
-    for key in ('fixture_required', 'method_choice_consent', 'subcontract_consent'):
+    for key in ('subcontract_consent',):
         if data.get(key) not in (None, '', 'Yes', 'No'):
             raise ValueError('Choose Yes or No explicitly for customer requirements.')
-    if data.get('fixture_required') == 'Yes' and data.get('fixture_provider') not in ('Customer', 'Laboratory'):
-        raise ValueError('Select who provides the fixture.')
     if data.get('result_judgment') not in (None, '', 'Required', 'Not Required'):
         raise ValueError('Select whether result judgment is required.')
     if data.get('result_judgment') == 'Required' and not str(data.get('judgment_basis') or '').strip():
         raise ValueError('Specify the judgment basis.')
-    if data.get('payer_same_as_customer') in (0, '0', False) and not data.get('payer_customer'):
-        raise ValueError('Select the invoice customer when different from the applicant.')
-    if data.get('report_same_as_customer') in (0, '0', False) and not all(
-            str(data.get(key) or '').strip() for key in ('report_company', 'report_address')):
-        raise ValueError('Enter the different report company and address.')
-    if data.get('report_copies') not in (None, ''):
-        copies = positive_number(data['report_copies'], 'Report copies')
-        if not copies.is_integer():
-            raise ValueError('Report copies must be a positive integer.')
     try:
         start = date.fromisoformat(str(data.get('request_date')))
         end = date.fromisoformat(str(data.get('delivery_date')))

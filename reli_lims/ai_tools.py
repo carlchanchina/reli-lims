@@ -63,9 +63,8 @@ RISK_CODES = {
 REQUEST_FIELDS = (
     "name", "title", "request_date", "delivery_date", "customer", "company", "project",
     "business_stage", "result_judgment", "judgment_basis", "subcontract_consent",
-    "report_requirements", "report_language", "fixture_required", "fixture_provider",
-    "test_flow_notes", "method_choice_consent", "sample_summary", "test_summary", "notes",
-    "responsible_engineer", "customer_confirmation_notes", "engineering_review_notes",
+    "report_requirements", "sample_summary", "test_summary", "notes",
+    "responsible_engineer",
 )
 REQUEST_SAMPLE_FIELDS = (
     "sample_code", "customer_sample_code", "product_name", "model", "serial_no", "quantity",
