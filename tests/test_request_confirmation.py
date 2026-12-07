@@ -51,10 +51,10 @@ class ConfirmationFingerprintTest(unittest.TestCase):
   with patch.dict(sys.modules,{'frappe':fake,'reli_lims.validation':types.SimpleNamespace(require_role=lambda *r:None)}):self.api.await_customer(supplied)
   self.assertEqual(saved,['original-customer'])
  def test_complete_confirmation_details_have_an_explicit_public_representation(self):
-  data={**self.doc,'report_language':'English','report_copies':2,'fixture_required':'Yes','engineering_review_notes':'PRIVATE-NOT-PUBLIC'}
+  data={**self.doc,'subcontract_consent':'Yes','sample_return':'Self Pickup','notes':'PRIVATE-NOT-PUBLIC'}
   data['samples']=[{**self.doc['samples'][0],'serial_no':'SERIAL-1','dimensions':'10x20','weight_kg':3}]
   details=self.api.technical_details(data)
   values=[row['value'] for row in details]
-  for value in ('English','2','是','SERIAL-1','10x20','3'):self.assertIn(value,values)
+  for value in ('是','自行取回','SERIAL-1','10x20','3'):self.assertIn(value,values)
   self.assertNotIn('PRIVATE-NOT-PUBLIC',str(details))
   self.assertEqual(set(self.api.TECHNICAL_FIELDS),set(self.api.TECHNICAL_LABELS)|set(self.api.PUBLIC_EDIT_FIELDS))

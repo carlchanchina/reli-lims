@@ -198,7 +198,6 @@ frappe.ui.form.on('Test Request', {
                 if (row.name && row[key]) frm._request_codes[row.name] = row[key];
             }
         }
-        frm.fields_dict.photos.grid.update_docfield_property('sample_code', 'options', choices('samples'));
         frm.fields_dict.sample_assignments.grid.update_docfield_property('sample_code', 'options', choices('samples'));
         frm.fields_dict.sample_assignments.grid.update_docfield_property('item_code', 'options', choices('items'));
         for (const row of frm.doc.items || []) {
@@ -259,18 +258,12 @@ function request_rekey(doc, key, old_code, new_code) {
     for (const row of doc.sample_assignments || []) {
         if (row[key] === old_code) row[key] = new_code;
     }
-    if (key === 'sample_code') {
-        for (const photo of doc.photos || []) {
-            if (photo.sample_code === old_code) photo.sample_code = new_code;
-        }
-    }
 }
 
 function request_code_changed(frm, cdt, cdn, key) {
     const row = frappe.get_doc(cdt, cdn);
     request_rekey(frm.doc, key, (frm._request_codes || {})[cdn], row[key]);
     frm.events.update_choices(frm);
-    frm.refresh_field('photos');
     frm.refresh_field('items');
 }
 
@@ -279,8 +272,6 @@ frappe.ui.form.on('Test Request Sample', {
     before_samples_remove(frm, cdt, cdn) {
         const code=frappe.get_doc(cdt,cdn).sample_code;
         frm.doc.sample_assignments = (frm.doc.sample_assignments || []).filter(row => row.sample_code !== code);
-        frm.doc.photos = (frm.doc.photos || []).filter(row => row.sample_code !== code);
-        frm.refresh_field('photos');
         frm.events.update_choices(frm);
         frm.refresh_field('items');
     }

@@ -1,32 +1,32 @@
 {
-  "doctype": "Workspace",
-  "name": "Testing Center",
-  "type": "Workspace",
-  "label": "工作台首页",
-  "title": "工作台首页",
-  "module": "Reli LIMS",
-  "icon": "lab",
-  "public": 1,
-  "is_hidden": 1,
-  "sequence_id": 99.0,
-  "for_user": "",
-  "parent_page": "",
-  "roles": [
-    {
-      "role": "Lab Manager"
-    },
-    {
-      "role": "Lab Engineer"
-    },
-    {
-      "role": "Lab Reviewer"
-    }
-  ],
-  "links": [],
-  "shortcuts": [],
-  "charts": [],
-  "number_cards": [],
-  "quick_lists": [],
-  "custom_blocks": [],
-  "content": "[]"
+ "doctype": "Workspace",
+ "name": "Testing Center",
+ "type": "Workspace",
+ "label": "工作台首页",
+ "title": "工作台首页",
+ "module": "Reli LIMS",
+ "icon": "lab",
+ "public": 1,
+ "is_hidden": 1,
+ "sequence_id": 99.0,
+ "for_user": "",
+ "parent_page": "",
+ "roles": [
+  {
+   "role": "Lab Manager"
+  },
+  {
+   "role": "Lab Engineer"
+  },
+  {
+   "role": "Lab Reviewer"
+  }
+ ],
+ "links": [],
+ "shortcuts": [],
+ "charts": [],
+ "number_cards": [],
+ "quick_lists": [],
+ "custom_blocks": [],
+ "content": "[]"
 }

@@ -63,6 +63,7 @@ after_migrate.append("reli_lims.patches.p161_legacy_dictionary_cleanup.after_mig
 after_migrate.append("reli_lims.patches.p19_custom_docperm_audit.execute")
 after_migrate.append("reli_lims.workbench_navigation.after_migrate")
 after_migrate.append("reli_lims.ui_terms.after_migrate")
+after_migrate.append("reli_lims.print_format_setup.after_migrate")
 doctype_js["Quotation"] = ["public/js/official_toolbar.js", "public/js/capability_quotation.js"]
 doc_events["Quotation"] = {"validate": "reli_lims.capability_quotation.validate"}
 doctype_js["Test Request"] = ["public/js/official_toolbar.js", "public/js/capability_request.js"]
