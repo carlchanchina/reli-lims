@@ -23,7 +23,7 @@ app_home = "/desk/reli-lims/reli-lims-v2"
 # FCRM routes are shared by the Workspace definition and the Quotation form.
 extend_bootinfo = "reli_lims.crm_navigation.extend_bootinfo"
 
-app_include_js = ["business_relations.bundle.js", "official_toolbar.bundle.js"]
+app_include_js = ["business_relations.bundle.js", "official_toolbar.bundle.js", "test_request_list.js"]
 app_include_css = ["workbench.bundle.css"]
 
 add_to_apps_screen = [
